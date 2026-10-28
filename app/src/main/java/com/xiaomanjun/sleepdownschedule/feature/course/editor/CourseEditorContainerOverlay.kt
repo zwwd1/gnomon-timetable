@@ -74,6 +74,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
@@ -312,7 +314,7 @@ internal fun CourseEditorContainerOverlayHost(
 
     LaunchedEffect(request) {
         if (request != null) {
-            editorContentMounted = false
+            editorContentMounted = request.previewOnly
             motionState.retractTo(null)
             updatePhase(CourseEditorOverlayPhase.Preparing)
             renderedRequest = request
@@ -356,8 +358,8 @@ internal fun CourseEditorContainerOverlayHost(
             withFrameNanos { }
             editorContentMounted = true
         } else if (renderedRequest != null) {
-            // Keep only the morphing shell on exit; release inputs, Pager and form producers now.
-            editorContentMounted = false
+            // Retain measured content until the closing handoff finishes. Removing it now
+            // leaves an empty colored shell while the source card is still invisible.
             updatePhase(CourseEditorOverlayPhase.Closing)
             coroutineScope {
                 launch {
@@ -686,7 +688,11 @@ internal fun CourseEditorContainerOverlayHost(
                     .clip(shellShape)
                     .courseEditorContentTaper { taper.value }
             ) {
-                if (request != null && editorContentMounted && overlayPhase == CourseEditorOverlayPhase.Open) {
+                if (courseEditorContentMounted(overlayPhase, editorContentMounted,
+                        shownRequest.previewOnly && !previewEditing)) {
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        alpha = morphFrame.content.destinationContentAlpha
+                    }) {
                     if (shownRequest.previewOnly && !previewEditing) {
                         CourseExpandedCard(
                             course = shownRequest.course,
@@ -699,7 +705,7 @@ internal fun CourseEditorContainerOverlayHost(
                                 val context = editorContext
                                 context.startActivity(android.content.Intent(context, com.xiaomanjun.sleepdownschedule.SettingsDetailActivity::class.java)
                                     .putExtra("settings_page", "Schedule").putExtra("schedule_customize_id", state.config.id)
-                                    .putExtra("schedule_period_index", request.course.periods.firstOrNull() ?: 1))
+                                    .putExtra("schedule_period_index", shownRequest.course.periods.firstOrNull() ?: 1))
                             },
                             onLongPress = { previewEditing = true }
                         )
@@ -716,6 +722,7 @@ internal fun CourseEditorContainerOverlayHost(
                         onSave = saveEditedCourse,
                         onDelete = deleteEditedCourse
                     )
+                    }
                 }
                 if (showSourceCover) {
                     CourseEditorSourceShell(
@@ -733,6 +740,13 @@ internal fun CourseEditorContainerOverlayHost(
                                 renderEffect = platformBlurRenderEffect(blurPx)
                             }
                     )
+                }
+                if (overlayPhase != CourseEditorOverlayPhase.Open) {
+                    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                        }
+                    })
                 }
             }
         }

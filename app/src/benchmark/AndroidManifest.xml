@@ -5,6 +5,11 @@
         <profileable
             android:shell="true"
             tools:targetApi="q" />
+        <receiver android:name=".BenchmarkGuideReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="com.xiaomanjun.sleepdownschedule.benchmark.PREPARE_GUIDE" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".BenchmarkWallpaperReceiver"
             android:exported="true">
