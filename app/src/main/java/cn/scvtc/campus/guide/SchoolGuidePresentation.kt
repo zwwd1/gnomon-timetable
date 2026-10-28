@@ -141,13 +141,14 @@ private fun WelcomeStage(
             update = { it.configure(warm, dark, !reduceMotion && !entering) })
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             val compact = maxHeight < 500.dp
+            val heroGap = if (compact) 22.dp else maxHeight * .17f
             Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onClose) { Text("稍后体验", color = secondary) }
                 }
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.height(if (compact) 22.dp else maxHeight * .17f))
+                    Spacer(Modifier.height(heroGap))
                     Box(Modifier.size(92.dp).graphicsLayer {
                         alpha = logo.value
                         scaleX = .55f + .45f * logo.value
