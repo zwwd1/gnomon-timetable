@@ -44,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -120,74 +119,59 @@ private fun WelcomeStage(
     onButtonPosition: (Offset) -> Unit
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
-    val ink = if (dark) Color(0xFFF4F5FA) else Color(0xFF20283C)
-    val secondary = if (dark) Color(0xFFCBD1DF) else Color(0xFF5C6476)
-    val accent = if (warm) { if (dark) Color(0xFFF3CDA0) else Color(0xFF886133) }
-        else if (dark) Color(0xFFBBC9FF) else Color(0xFF465B9B)
-    val logo = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val paper = if (dark) Color(0xFF151515) else Color.White
+    val ink = if (dark) Color(0xFFF1F1EF) else Color(0xFF242424)
+    val muted = if (dark) Color(0xFFB8B8B4) else Color(0xFF686864)
+    val art = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val copy = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val action = remember { Animatable(if (reduceMotion) 1f else 0f) }
     LaunchedEffect(reduceMotion) {
-        if (reduceMotion) {
-            logo.snapTo(1f); copy.snapTo(1f); action.snapTo(1f)
-        } else {
-            launch { logo.animateTo(1f, tween(1000, easing = FastOutSlowInEasing)) }
-            launch { delay(220); copy.animateTo(1f, tween(900)) }
-            launch { delay(850); action.animateTo(1f, tween(450)) }
+        if (reduceMotion) { art.snapTo(1f); copy.snapTo(1f); action.snapTo(1f) }
+        else {
+            // Like the reference provision flow, admission, copy and action have separate timing.
+            launch {
+                art.animateTo(.92f, tween(480, easing = FastOutSlowInEasing))
+                art.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
+            }
+            launch { delay(220); copy.animateTo(1f, tween(850)) }
+            launch { delay(800); action.animateTo(1f, tween(420)) }
         }
     }
-    Box(modifier) {
-        AndroidView(factory = { WelcomeLightField(it) }, modifier = Modifier.matchParentSize(),
-            update = { it.configure(warm, dark, !reduceMotion && !entering) })
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-            val compact = maxHeight < 500.dp
-            val heroGap = if (compact) 22.dp else maxHeight * .17f
-            Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onClose) { Text("稍后体验", color = secondary) }
+    BoxWithConstraints(modifier.background(paper).safeDrawingPadding()) {
+        val compact = maxHeight < 650.dp
+        val artHeight = if (compact) 210.dp else 300.dp
+        Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (warm) "Gnomon" else "Lumen", color = muted, fontSize = 14.sp)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onClose, colors = ButtonDefaults.textButtonColors(contentColor = muted)) { Text("稍后体验", fontSize = 12.sp) }
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Spacer(Modifier.height(if (compact) 8.dp else 35.dp))
+                PaperGuideArt(0, warm, dark, Modifier.fillMaxWidth().height(artHeight).graphicsLayer {
+                    alpha = art.value
+                    scaleX = .72f + .28f * art.value; scaleY = scaleX
+                    translationY = (1f - art.value) * 38.dp.toPx()
+                })
+                Column(Modifier.fillMaxWidth().padding(top = 28.dp).graphicsLayer {
+                    alpha = copy.value
+                    translationY = (1f - copy.value) * 34.dp.toPx()
+                }) {
+                    Text(if (warm) "Gnomon" else "Lumen", color = ink, fontSize = 40.sp, lineHeight = 49.sp,
+                        fontWeight = if (warm) FontWeight.Normal else FontWeight.Light,
+                        fontFamily = if (warm) androidx.compose.ui.text.font.FontFamily.Serif else androidx.compose.ui.text.font.FontFamily.SansSerif)
+                    Text("课程表", color = ink, fontSize = 24.sp, modifier = Modifier.padding(top = 2.dp))
+                    Text("几步说明，学会查课、同步和提醒。", color = muted, fontSize = 14.sp, lineHeight = 24.sp,
+                        modifier = Modifier.padding(top = 18.dp, bottom = 24.dp))
                 }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.height(heroGap))
-                    Box(Modifier.size(92.dp).graphicsLayer {
-                        alpha = logo.value
-                        scaleX = .55f + .45f * logo.value
-                        scaleY = scaleX
-                    }.clip(RoundedCornerShape(if (warm) 32.dp else 28.dp))
-                        .background(Brush.linearGradient(if (warm) listOf(Color(0xFFEBC79C).copy(alpha = .42f), Color(0xFFB9987B).copy(alpha = .12f))
-                            else listOf(Color(0xFFA9D9FF).copy(alpha = .45f), Color(0xFF9E8DDF).copy(alpha = .17f))))
-                        .border(.8.dp, Color.White.copy(alpha = if (dark) .5f else .8f), RoundedCornerShape(if (warm) 32.dp else 28.dp)),
-                        contentAlignment = Alignment.Center) {
-                        Icon(if (warm) Icons.Outlined.WbSunny else Icons.Outlined.AutoAwesome, null, tint = ink, modifier = Modifier.size(48.dp))
-                    }
-                    Column(Modifier.fillMaxWidth().padding(top = 23.dp).graphicsLayer {
-                        alpha = copy.value
-                        translationY = (1f - copy.value) * 28.dp.toPx()
-                    }, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (warm) "Gnomon" else "Lumen", color = ink, fontSize = 46.sp, lineHeight = 54.sp,
-                            fontWeight = FontWeight.Light, letterSpacing = 1.sp, textAlign = TextAlign.Center)
-                        Text("课程表", color = secondary, fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp))
-                        Spacer(Modifier.height(20.dp))
-                        Text(if (warm) "把时间，留给热爱的事" else "一束微光，照亮校园",
-                            color = ink, fontSize = 18.sp, lineHeight = 28.sp, textAlign = TextAlign.Center)
-                        Text("课表 · 成绩 · 校园", color = secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
-                    }
-                    Spacer(Modifier.height(28.dp))
-                }
-                Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = if (compact) 12.dp else 40.dp)
-                    .graphicsLayer { alpha = action.value; scaleX = .9f + .1f * action.value; scaleY = scaleX },
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(68.dp).onGloballyPositioned { onButtonPosition(it.boundsInRoot().center) }
-                        .clip(CircleShape).background(if (dark) Color.White.copy(alpha = .17f) else Color.White.copy(alpha = .7f))
-                        .border(1.dp, Color.White.copy(alpha = if (dark) .55f else .95f), CircleShape)
-                        .clickable(enabled = action.value > .95f && !entering, role = Role.Button, onClick = onStart)
-                        .semantics { contentDescription = "开始探索，进入六步图文指南" }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = ink, modifier = Modifier.size(27.dp))
-                    }
-                    Text("开始探索", color = ink, fontSize = 14.sp, modifier = Modifier.padding(top = 14.dp))
-                    Text("按自己的节奏，认识你的校园生活", color = secondary, fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 10.dp), textAlign = TextAlign.Center)
-                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 22.dp).graphicsLayer {
+                alpha = action.value; translationY = (1f - action.value) * 12.dp.toPx()
+            }, verticalAlignment = Alignment.CenterVertically) {
+                Text("开始了解", color = ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                PaperGuideArrow(warm, dark, reduceMotion, "开始了解，进入操作指南",
+                    modifier = Modifier.onGloballyPositioned { onButtonPosition(it.boundsInRoot().center) },
+                    enabled = action.value > .95f && !entering, onClick = onStart)
             }
         }
     }
