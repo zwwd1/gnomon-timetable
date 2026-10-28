@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,16 +20,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.sin
@@ -39,6 +35,10 @@ import kotlin.math.sin
 @Composable
 internal fun GuideScenePlayer(page: Int, warm: Boolean, dark: Boolean, active: Boolean,
     reduceMotion: Boolean, modifier: Modifier = Modifier, onStep: (Int) -> Unit) {
+    if (page == 1) {
+        GuideCourseScene(active, reduceMotion, modifier, onStep)
+        return
+    }
     val clock = remember(page) { Animatable(if (reduceMotion) 1f else 0f) }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = android.graphics.Typeface.create("sans-serif", 0) } }
     val life = LocalLifecycleOwner.current.lifecycle
@@ -48,7 +48,7 @@ internal fun GuideScenePlayer(page: Int, warm: Boolean, dark: Boolean, active: B
         life.addObserver(observer); onDispose { life.removeObserver(observer) }
     }
     val callback by rememberUpdatedState(onStep)
-    LaunchedEffect(clock) { snapshotFlow { if (page == 1) { if (clock.value < .24f) 0 else if (clock.value < .72f) 1 else 2 } else (clock.value * 3f).toInt().coerceIn(0, 2) }.distinctUntilChanged().collect { callback(it) } }
+    LaunchedEffect(clock) { snapshotFlow { (clock.value * 3f).toInt().coerceIn(0, 2) }.distinctUntilChanged().collect { callback(it) } }
     LaunchedEffect(active, resumed, reduceMotion) {
         if (reduceMotion) clock.snapTo(1f)
         else if (active && resumed) while (true) {
@@ -57,19 +57,15 @@ internal fun GuideScenePlayer(page: Int, warm: Boolean, dark: Boolean, active: B
             kotlinx.coroutines.delay(1200)
         }
     }
-    if (page == 1) {
-        GuideCourseScene(clock, reduceMotion, modifier)
-        return
-    }
     Canvas(modifier.fillMaxWidth().height(250.dp).clipToBounds()
         .semantics { contentDescription = "自动播放的课表操作演示，操作说明在下方" }) {
-        drawGuideScene(page, clock.value, warm, dark, true, !reduceMotion, paint)
+        drawGuideScene(page, clock.value, warm, dark, !reduceMotion, paint)
     }
 }
 
 private fun ramp(a: Float, b: Float, p: Float): Float { val v = ((p-a)/(b-a)).coerceIn(0f,1f); return v*v*(3-2*v) }
 
-private fun DrawScope.drawGuideScene(page: Int, p: Float, warm: Boolean, dark: Boolean, reminder: Boolean, finger: Boolean, paint: Paint) {
+private fun DrawScope.drawGuideScene(page: Int, p: Float, warm: Boolean, dark: Boolean, finger: Boolean, paint: Paint) {
     val accent = if (warm) Color(0xFF4385EF) else Color(0xFF2AA991)
     val surface = if (dark) Color(0xFF292D34) else Color(0xFFF7F8FA)
     val ink = if (dark) Color(0xFFDADEE7) else Color(0xFF566174)
@@ -106,16 +102,6 @@ private fun DrawScope.drawGuideScene(page: Int, p: Float, warm: Boolean, dark: B
                     button(if(p>.76f) "课程已保存  ✓" else "登录并自动同步",222f)
                     }
                 }
-            }
-            1 -> {
-                for(i in 0..4)for(j in 0..2)panel(54f+i*34f,78f+j*50f,28f,42f,if(i==1&&j==0)accent.copy(alpha=.62f)else muted)
-                if(p<.75f&&opened>0f) {
-                    drawRect(Color.Black.copy(alpha=.13f*opened),Offset(38f,65f),Size(204f,216f))
-                    val x=88f+(51f-88f)*opened;val y=78f+(109f-78f)*opened
-                    panel(x,y,28f+150f*opened,42f+115f*opened,surface)
-                    if(opened>.85f) {label("高等数学",65f,137f,14f);label("08:30–09:15 · 第 1 节",65f,162f);label("李老师 · A203",65f,184f);label("关闭详情",106f,245f,10f,accent)}
-                }
-                if(p>.8f) {panel(71f,115f,145f,66f,surface);label("长按后的快捷操作",81f,137f,10f);label("编辑课程",81f,162f,12f,accent)}
             }
             2 -> {
                 panel(52f,78f,176f,38f);label("第一周周一",62f,101f)

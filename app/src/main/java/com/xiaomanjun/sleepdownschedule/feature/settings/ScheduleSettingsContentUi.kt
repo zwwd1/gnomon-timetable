@@ -500,7 +500,13 @@ fun ScheduleSettingsContentFixed(
         afternoonPeriodCount = afternoonPeriodCount,
         eveningPeriodCount = eveningPeriodCount
     )
+    val previewScheme = schemeDraft?.let { draft -> draft.schemes.firstOrNull { it.scheme.id == draft.activeSchemeId } }
+    val previewTime = previewScheme?.let { com.xiaomanjun.sleepdownschedule.domain.schedule.resolveSchemeTimes(draftConfig, it).firstOrNull { row -> row.periodIndex == 1 } }
     val termSettings: @Composable () -> Unit = {
+        cn.scvtc.campus.guide.FeatureBellPreview(
+            previewTime?.startTime ?: periods.firstOrNull { it.periodIndex == 1 }?.startTime.orEmpty(),
+            previewTime?.endTime ?: periods.firstOrNull { it.periodIndex == 1 }?.endTime.orEmpty())
+
         GlassPreferenceSection("学期与显示") {
             SettingsGroup(backdrop = backdrop, config = state.config, modifier = Modifier.fillMaxWidth()) {
                 SettingsTextFieldRow("总周数", totalWeeks, { onTotalWeeksChange(it.filter(Char::isDigit)) }, KeyboardType.Number)

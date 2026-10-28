@@ -19,6 +19,7 @@ fun SchoolUsageGuide(config: ScheduleConfigEntity, backdrop: Backdrop?, onDismis
     var welcomeVisible by remember { mutableStateOf(initialPage == 0) }
     val reduceMotion = !android.animation.ValueAnimator.areAnimatorsEnabled()
     ImmersiveGuideWindow(onDismiss, lightSystemBars = if (welcomeVisible) false else null) {
+      CompositionLocalProvider(cn.scvtc.campus.guide.LocalGuideExampleConfig provides config) {
       SchoolGuidePresentation(warm = true, initialPage = initialPage,
           reduceMotion = reduceMotion, onClose = onDismiss,
           initiallyRead = prefs.getInt("usage_notice_version", 0) >= 1,
@@ -31,6 +32,7 @@ fun SchoolUsageGuide(config: ScheduleConfigEntity, backdrop: Backdrop?, onDismis
             onClose = onDismiss,
             onFinish = completeGuide,
             onConnect = onConnect, onBackToWelcome = backToWelcome)
+      }
       }
     }
 }

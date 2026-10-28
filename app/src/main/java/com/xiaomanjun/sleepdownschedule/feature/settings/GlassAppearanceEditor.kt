@@ -35,6 +35,7 @@ internal fun GlassAppearanceEditor(state: AppState, backdrop: Backdrop?) {
     var configDraft by rememberSaveable(state.config.id, stateSaver = configSaver) { mutableStateOf(configEntry) }
     var presentationEntry by rememberSaveable(stateSaver = presentationSaver) { mutableStateOf(store.state.value) }
     var presentationDraft by rememberSaveable(stateSaver = presentationSaver) { mutableStateOf(presentationEntry) }
+    var overviewPreview by rememberSaveable { mutableStateOf(false) }
     var group by rememberSaveable { mutableIntStateOf(1) }
     var saving by remember { mutableStateOf(false) }
     var entry by rememberSaveable { mutableStateOf(store.state.value.glass.encode()) }
@@ -85,7 +86,15 @@ internal fun GlassAppearanceEditor(state: AppState, backdrop: Backdrop?) {
             bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            LiquidGlassDockPreview(state.copy(config = configDraft), com.xiaomanjun.sleepdownschedule.glass.ui.appUsesDarkTheme(configDraft))
+            Column {
+                if (overviewPreview) LiquidGlassDockPreview(state.copy(config = configDraft), com.xiaomanjun.sleepdownschedule.glass.ui.appUsesDarkTheme(configDraft))
+                else CompositionLocalProvider(cn.scvtc.campus.guide.LocalGuideExampleConfig provides configDraft) {
+                    cn.scvtc.campus.guide.FeatureCoursePreview()
+                }
+                androidx.compose.material3.TextButton(onClick = { overviewPreview = !overviewPreview }) {
+                    Text(if (overviewPreview) "查看课程操作演示" else "查看整体外观预览")
+                }
+            }
         }
         item {
             Text("实时预览", style = MaterialTheme.typography.titleMedium)
