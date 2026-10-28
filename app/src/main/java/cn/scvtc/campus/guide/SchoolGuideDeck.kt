@@ -1,7 +1,7 @@
 package cn.scvtc.campus.guide
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -93,7 +93,9 @@ fun SchoolGuideDeck(appName: String, settingsLabel: String, modifier: Modifier =
                             contentPadding = PaddingValues(vertical = 4.dp), modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(if (expanded) "收起详细说明 −" else "还有不清楚的？看详细说明 +", fontSize = 12.sp)
                         }
-                        AnimatedVisibility(expanded) {
+                        AnimatedVisibility(expanded,
+                            enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                            exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()) {
                             Text(lesson.detail, color = muted, fontSize = 13.sp, lineHeight = 22.sp,
                                 modifier = Modifier.padding(bottom = 16.dp))
                         }
