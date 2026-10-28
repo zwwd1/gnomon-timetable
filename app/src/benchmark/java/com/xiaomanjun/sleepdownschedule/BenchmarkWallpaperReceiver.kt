@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.xiaomanjun.sleepdownschedule.core.performance.clearHomeWallpaperCaches
 import kotlinx.coroutines.runBlocking
 
 private const val BenchmarkWallpaperAction =
