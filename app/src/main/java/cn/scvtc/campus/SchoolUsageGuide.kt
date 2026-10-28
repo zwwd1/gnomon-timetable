@@ -20,12 +20,16 @@ fun SchoolUsageGuide(config: ScheduleConfigEntity, backdrop: Backdrop?, onDismis
     val reduceMotion = !android.animation.ValueAnimator.areAnimatorsEnabled()
     ImmersiveGuideWindow(onDismiss, lightSystemBars = if (welcomeVisible) false else null) {
       SchoolGuidePresentation(warm = true, initialPage = initialPage,
-          reduceMotion = reduceMotion, onClose = onDismiss, onWelcomeVisibilityChanged = { welcomeVisible = it }) { backToWelcome ->
+          reduceMotion = reduceMotion, onClose = onDismiss,
+          initiallyRead = prefs.getInt("usage_notice_version", 0) >= 1,
+          onReadingConfirmed = { prefs.edit().putInt("usage_notice_version", 1).apply() },
+          onFinish = { prefs.edit().putInt("page", 0).putBoolean("completed", true).apply(); onDismiss() },
+          onWelcomeVisibilityChanged = { welcomeVisible = it }) { backToWelcome, completeGuide ->
         SchoolGuideDeck("Gnomon 课程表", "个人中心", Modifier.fillMaxSize(), initialPage,
             reduceMotion = reduceMotion,
             onPageChanged = { prefs.edit().putInt("page", it).apply() },
             onClose = onDismiss,
-            onFinish = { prefs.edit().putInt("page", 0).putBoolean("completed", true).apply(); onDismiss() },
+            onFinish = completeGuide,
             onConnect = onConnect, onBackToWelcome = backToWelcome)
       }
     }

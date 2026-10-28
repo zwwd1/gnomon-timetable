@@ -1,6 +1,7 @@
 package cn.scvtc.campus.guide
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -56,11 +57,15 @@ fun SchoolGuidePresentation(
     initialPage: Int,
     reduceMotion: Boolean,
     onClose: () -> Unit,
+    initiallyRead: Boolean,
+    onReadingConfirmed: () -> Unit,
+    onFinish: () -> Unit,
     onWelcomeVisibilityChanged: (Boolean) -> Unit = {},
-    lessons: @Composable (onBackToWelcome: () -> Unit) -> Unit
+    lessons: @Composable (onBack: () -> Unit, onComplete: () -> Unit) -> Unit
 ) {
-    // Existing reading progress is respected; finishing the guide resets it to the welcome stage.
-    var showWelcome by rememberSaveable { mutableStateOf(initialPage == 0) }
+    var step by rememberSaveable { mutableStateOf(GuideStep.initial(initialPage)) }
+    var acknowledged by rememberSaveable { mutableStateOf(initiallyRead) }
+    val showWelcome = step == GuideStep.Welcome
     LaunchedEffect(showWelcome) { onWelcomeVisibilityChanged(showWelcome) }
     var entering by remember { mutableStateOf(false) }
     val reveal = remember { Animatable(if (showWelcome) 0f else 1f) }
@@ -71,8 +76,8 @@ fun SchoolGuidePresentation(
         if (!entering) scope.launch {
             entering = true
             reveal.snapTo(0f)
-            if (!reduceMotion) reveal.animateTo(1f, tween(560, easing = FastOutSlowInEasing))
-            showWelcome = false
+            if (!reduceMotion) reveal.animateTo(1f, tween(480, easing = FastOutSlowInEasing))
+            step = GuideStep.afterWelcome(acknowledged)
             entering = false
         }
     }
@@ -84,23 +89,37 @@ fun SchoolGuidePresentation(
         }
         if (!showWelcome || entering) {
             val revealModifier = if (!entering) Modifier else Modifier.drawWithContent {
-                val p = reveal.value
                 val center = if (buttonPosition.isSpecified) buttonPosition else Offset(size.width / 2f, size.height * .8f)
-                val farX = max(center.x, size.width - center.x)
-                val farY = max(center.y, size.height - center.y)
-                val radius = hypot(farX, farY) * p
+                val radius = hypot(max(center.x, size.width - center.x), max(center.y, size.height - center.y)) * reveal.value
                 val path = Path().apply { addOval(Rect(center - Offset(radius, radius), center + Offset(radius, radius))) }
                 clipPath(path) { this@drawWithContent.drawContent() }
             }
             Box(Modifier.fillMaxSize().then(revealModifier)) {
-                lessons {
-                    showWelcome = true
-                    entering = false
+                val visibleStep = if (entering) GuideStep.afterWelcome(acknowledged) else step
+                androidx.compose.animation.AnimatedContent(visibleStep,
+                    transitionSpec = {
+                        if (reduceMotion) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                        else (androidx.compose.animation.fadeIn(tween(240, delayMillis = 70)) +
+                            androidx.compose.animation.slideInVertically(tween(300)) { it / 24 }) togetherWith
+                            androidx.compose.animation.fadeOut(tween(120))
+                    }, label = "guideStages") { current ->
+                    if (current != GuideStep.Lessons && current != GuideStep.Welcome) BackHandler { step = current.back() }
+                    when (current) {
+                        GuideStep.Notice -> GuideNotice(acknowledged, { step = current.back() }) {
+                            acknowledged = true
+                            onReadingConfirmed()
+                            step = current.afterReading(true)
+                        }
+                        GuideStep.Readiness -> GuideReadiness({ step = current.back() }, { step = GuideStep.Lessons })
+                        GuideStep.Lessons -> lessons({ step = GuideStep.Readiness }, { step = GuideStep.Complete })
+                        GuideStep.Complete -> GuideCompletion(warm, reduceMotion, { step = current.back() }, onFinish)
+                        GuideStep.Welcome -> Unit
+                    }
                 }
             }
         }
         if (entering) {
-            BackHandler { /* Finish the short reveal before handling navigation. */ }
+            BackHandler { }
             Box(Modifier.matchParentSize().pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }

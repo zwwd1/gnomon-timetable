@@ -35,17 +35,11 @@ import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.sin
 
-/** A finite native scene, not a video or a separate copy of the real account state. */
+/** Automatic short scene. Only the visible, resumed page has a frame clock. */
 @Composable
 internal fun GuideScenePlayer(page: Int, warm: Boolean, dark: Boolean, active: Boolean,
     reduceMotion: Boolean, modifier: Modifier = Modifier, onStep: (Int) -> Unit) {
     val clock = remember(page) { Animatable(if (reduceMotion) 1f else 0f) }
-    val scope = rememberCoroutineScope()
-    var playing by remember(page) { mutableStateOf(!reduceMotion) }
-    var manual by remember(page) { mutableStateOf(false) }
-    var replayRevision by remember(page) { mutableIntStateOf(0) }
-    var reminder by remember(page) { mutableStateOf(true) }
-    var demoDark by remember(page) { mutableStateOf(dark) }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = android.graphics.Typeface.create("sans-serif", 0) } }
     val life = LocalLifecycleOwner.current.lifecycle
     var resumed by remember(life) { mutableStateOf(life.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
@@ -53,74 +47,23 @@ internal fun GuideScenePlayer(page: Int, warm: Boolean, dark: Boolean, active: B
         val observer = LifecycleEventObserver { _, _ -> resumed = life.currentState.isAtLeast(Lifecycle.State.RESUMED) }
         life.addObserver(observer); onDispose { life.removeObserver(observer) }
     }
-    val stepCallback by rememberUpdatedState(onStep)
-    LaunchedEffect(clock) { snapshotFlow { (clock.value * 3f).toInt().coerceIn(0, 2) }.distinctUntilChanged().collect { stepCallback(it) } }
-    LaunchedEffect(playing, active, resumed, reduceMotion, manual, replayRevision) {
-        if (reduceMotion && !manual) { clock.snapTo(1f); playing = false }
-        else if (playing && active && resumed && !manual) {
-            if (clock.value >= .999f) clock.snapTo(0f)
-            clock.animateTo(1f, tween(((1f-clock.value)*9000).toInt().coerceAtLeast(1), easing = LinearEasing))
-            playing = false
+    val callback by rememberUpdatedState(onStep)
+    LaunchedEffect(clock) { snapshotFlow { if (page == 1) { if (clock.value < .24f) 0 else if (clock.value < .72f) 1 else 2 } else (clock.value * 3f).toInt().coerceIn(0, 2) }.distinctUntilChanged().collect { callback(it) } }
+    LaunchedEffect(active, resumed, reduceMotion) {
+        if (reduceMotion) clock.snapTo(1f)
+        else if (active && resumed) while (true) {
+            clock.snapTo(0f)
+            clock.animateTo(1f, tween(5200, easing = LinearEasing))
+            kotlinx.coroutines.delay(1200)
         }
     }
-    fun act() {
-        manual = true; playing = false
-        if (page == 2) reminder = !reminder
-        if (page == 5) demoDark = !demoDark
-        scope.launch {
-            val target = when (page) {
-                0 -> if (clock.value < .4f) .55f else if (clock.value < .75f) .88f else .18f
-                1 -> if (clock.value > .5f) .18f else .55f
-                else -> if (clock.value > .7f && page != 2 && page != 5) .18f else .88f
-            }
-            if (reduceMotion) clock.snapTo(target) else clock.animateTo(target, tween(480))
-        }
+    if (page == 1) {
+        GuideCourseScene(clock, reduceMotion, modifier)
+        return
     }
-    val accent = if (warm) Color(0xFF4385EF) else Color(0xFF2AA991)
-    Column(modifier) {
-        Text("操作演示 · 示例内容", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, top = 12.dp))
-        Canvas(Modifier.fillMaxWidth().height(230.dp).clipToBounds()
-            .semantics { contentDescription = "课表操作演示，可使用下方播放、重播与试用按钮" }
-            .pointerInput(page, manual) { detectTapGestures { at ->
-                if (manual) {
-                    val s = min(size.width/280f, size.height/310f)
-                    val x = (at.x - (size.width/2f-140f*s))/s
-                    val y = (at.y - (size.height/2f-155f*s))/s
-                    val hit = when (page) {
-                        1 -> if (clock.value > .5f) x in 51f..229f && y in 225f..268f else x in 84f..126f && y in 73f..126f
-                        2 -> x in 175f..222f && y in 175f..215f
-                        5 -> x in 52f..228f && y in 83f..122f
-                        else -> x in 52f..228f && y in 220f..279f
-                    }
-                    if (hit) act()
-                }
-            } }) {
-            drawGuideScene(page, clock.value, warm, demoDark, reminder, !manual && !reduceMotion, paint)
-        }
-        SceneTransport(clock, playing && !manual, reduceMotion,
-            onToggle = { manual = false; playing = !playing },
-            onReplay = { manual = false; scope.launch { clock.snapTo(0f); playing = !reduceMotion; replayRevision++ } },
-            onTry = { if (manual) act() else { manual = true; playing = false; scope.launch { clock.snapTo(.18f) } } },
-            onSeek = { value -> playing = false; scope.launch { clock.snapTo(value) } }, manual = manual, accent = accent)
-    }
-}
-
-@Composable
-private fun SceneTransport(clock: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>, playing: Boolean,
-    reduceMotion: Boolean, onToggle: () -> Unit, onReplay: () -> Unit, onTry: () -> Unit, onSeek: (Float) -> Unit,
-    manual: Boolean, accent: Color) {
-    Column(Modifier.padding(horizontal = 14.dp)) {
-        Slider(value = clock.value, onValueChange = onSeek, modifier = Modifier.fillMaxWidth().height(28.dp),
-            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onToggle, enabled = !reduceMotion) { Text(if (playing) "暂停" else "播放", fontSize = 12.sp) }
-            TextButton(onClick = onReplay, enabled = !reduceMotion) { Text("重播", fontSize = 12.sp) }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onTry) { Text(if (manual) "执行演示操作" else "我来试试", fontSize = 12.sp) }
-        }
-        if (manual) Text("可以点演示画面，也可以点“执行演示操作”；不会修改课表。", fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+    Canvas(modifier.fillMaxWidth().height(250.dp).clipToBounds()
+        .semantics { contentDescription = "自动播放的课表操作演示，操作说明在下方" }) {
+        drawGuideScene(page, clock.value, warm, dark, true, !reduceMotion, paint)
     }
 }
 
@@ -149,7 +92,10 @@ private fun DrawScope.drawGuideScene(page: Int, p: Float, warm: Boolean, dark: B
         label(if(page==1) "第 9 周 · 周三" else if(page==2) "课表详细设置" else "课程表",52f,58f,9f)
         when(page) {
             0 -> {
-                for(i in 0..2)panel(53f,78f+i*43f,172f,31f)
+                for(i in 0..2) {
+                    panel(53f,78f+i*43f,172f,31f)
+                    label(listOf("个人中心", "连接学校教务", "课程保存到本机")[i],63f,98f+i*43f)
+                }
                 button("连接学校教务")
                 if(opened>0f) {
                     withTransform({ translate(0f, (1-opened)*120f) }) {
@@ -175,9 +121,9 @@ private fun DrawScope.drawGuideScene(page: Int, p: Float, warm: Boolean, dark: B
                 panel(52f,78f,176f,38f);label("第一周周一",62f,101f)
                 panel(52f,125f,176f,38f);label("第 1 节  08:30–09:15",62f,148f)
                 panel(52f,172f,176f,45f);label("上课提醒",62f,198f)
-                panel(181f,184f,35f,19f,if(reminder)accent else muted)
-                drawCircle(Color.White,7f,Offset(if(reminder)206f else 191f,193.5f))
-                label(if(reminder) "提前 5 分钟提醒" else "提醒已关闭",62f,237f,10f,accent)
+                panel(181f,184f,35f,19f,if(p > .34f)accent else muted)
+                drawCircle(Color.White,7f,Offset(if(p > .34f)206f else 191f,193.5f))
+                label(if(p > .34f) "提前 5 分钟提醒" else "提醒已关闭",62f,237f,10f,accent)
             }
             3 -> {
                 panel(52f,83f,176f,74f);label("最近一次保存",62f,108f);label(if(p>.76f)"刚刚 · 同步完成 ✓" else "今天 08:15",62f,135f,11f,accent)

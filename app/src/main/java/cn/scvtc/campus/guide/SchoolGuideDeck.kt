@@ -97,12 +97,12 @@ fun SchoolGuideDeck(appName: String, settingsLabel: String, modifier: Modifier =
                             Text(lesson.detail, color = muted, fontSize = 13.sp, lineHeight = 22.sp,
                                 modifier = Modifier.padding(bottom = 16.dp))
                         }
-                        if (index == 0 || index == 5) TextButton(onClick = onConnect,
-                            colors = ButtonDefaults.textButtonColors(contentColor = ink), contentPadding = PaddingValues(vertical = 4.dp)) {
-                            Text("现在去连接学校教务 ↗", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        }
                     }
                 }
+            }
+            if (page == 0 || page == 5) TextButton(onClick = onConnect,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("现在去连接学校教务 ↗", fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp).graphicsLayer { alpha = actions.value },
                 verticalAlignment = Alignment.CenterVertically) {
@@ -114,14 +114,14 @@ fun SchoolGuideDeck(appName: String, settingsLabel: String, modifier: Modifier =
                     }
                 }
                 TextButton(onClick = { if (page == 0) onBackToWelcome() else navigate(page - 1) },
-                    colors = ButtonDefaults.textButtonColors(contentColor = muted)) { Text(if (page == 0) "欢迎页" else "上一步", fontSize = 12.sp) }
+                    colors = ButtonDefaults.textButtonColors(contentColor = muted)) { Text(if (page == 0) "准备检查" else "上一步", fontSize = 12.sp) }
                 Spacer(Modifier.width(10.dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     PaperGuideArrow(warm, dark, reduceMotion,
-                        if (page == 5) "完成指南，开始使用" else "下一步，第 ${page + 2} 页",
+                        if (page == 5) "完成操作步骤" else "下一步，第 ${page + 2} 页",
                         enabled = actions.value > .95f && !pager.isScrollInProgress,
                         onClick = { if (page == 5) onFinish() else navigate(page + 1) })
-                    Text(if (page == 5) "开始使用" else "下一步", color = muted, fontSize = 10.sp,
+                    Text(if (page == 5) "完成" else "下一步", color = muted, fontSize = 10.sp,
                         modifier = Modifier.padding(top = 5.dp))
                 }
             }
