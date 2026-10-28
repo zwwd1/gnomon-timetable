@@ -46,7 +46,8 @@ fun SchoolGuideDeck(
     onPageChanged: (Int) -> Unit,
     onClose: () -> Unit,
     onFinish: () -> Unit,
-    onConnect: () -> Unit
+    onConnect: () -> Unit,
+    onBackToWelcome: () -> Unit
 ) {
     val pager = rememberPagerState(initialPage = initialPage.coerceIn(0, 5)) { 6 }
     val scope = rememberCoroutineScope()
@@ -58,8 +59,9 @@ fun SchoolGuideDeck(
     fun navigate(index: Int) { scope.launch {
         if (reduceMotion) pager.scrollToPage(index) else pager.animateScrollToPage(index)
     } }
-    BackHandler(enabled = page > 0) { navigate(page - 1) }
+    BackHandler { if (page > 0) navigate(page - 1) else onBackToWelcome() }
     Column(modifier.background(Brush.verticalGradient(listOf(colors.surface, colors.surfaceContainerLow)))
+        .safeDrawingPadding()
         .padding(horizontal = 20.dp, vertical = 18.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(38.dp).background(accent.copy(alpha = .13f), RoundedCornerShape(13.dp)),
@@ -110,8 +112,8 @@ fun SchoolGuideDeck(
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { navigate(page - 1) }, enabled = page > 0,
-                modifier = Modifier.weight(.36f).heightIn(min = 50.dp), shape = RoundedCornerShape(16.dp)) { Text("上一步") }
+            OutlinedButton(onClick = { if (page == 0) onBackToWelcome() else navigate(page - 1) },
+                modifier = Modifier.weight(.36f).heightIn(min = 50.dp), shape = RoundedCornerShape(16.dp)) { Text(if (page == 0) "欢迎页" else "上一步") }
             Button(onClick = { if (page == 5) onFinish() else navigate(page + 1) },
                 modifier = Modifier.weight(.64f).heightIn(min = 50.dp), shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = accent)) {
