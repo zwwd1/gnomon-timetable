@@ -50,7 +50,7 @@ internal fun PaperGuideArrow(warm: Boolean, dark: Boolean, reduceMotion: Boolean
         scaleX = scale; scaleY = scale
         alpha = if (enabled) 1f else .45f
     }.clip(RoundedCornerShape(corner)).drawWithCache {
-        val spot = if (touch.isSpecified) touch else center
+        val spot = if (touch.isSpecified) touch else Offset(size.width / 2f, size.height / 2f)
         val shine = Brush.radialGradient(listOf(paper.copy(alpha = .55f), Color.Transparent),
             center = spot, radius = size.maxDimension * 1.2f)
         val radius = CornerRadius(corner.toPx())

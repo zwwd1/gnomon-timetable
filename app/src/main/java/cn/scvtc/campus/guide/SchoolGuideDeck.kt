@@ -116,10 +116,14 @@ fun SchoolGuideDeck(appName: String, settingsLabel: String, modifier: Modifier =
                 TextButton(onClick = { if (page == 0) onBackToWelcome() else navigate(page - 1) },
                     colors = ButtonDefaults.textButtonColors(contentColor = muted)) { Text(if (page == 0) "欢迎页" else "上一步", fontSize = 12.sp) }
                 Spacer(Modifier.width(10.dp))
-                PaperGuideArrow(warm, dark, reduceMotion,
-                    if (page == 5) "完成指南，开始使用" else "下一步，第 ${page + 2} 页",
-                    enabled = actions.value > .95f && !pager.isScrollInProgress,
-                    onClick = { if (page == 5) onFinish() else navigate(page + 1) })
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    PaperGuideArrow(warm, dark, reduceMotion,
+                        if (page == 5) "完成指南，开始使用" else "下一步，第 ${page + 2} 页",
+                        enabled = actions.value > .95f && !pager.isScrollInProgress,
+                        onClick = { if (page == 5) onFinish() else navigate(page + 1) })
+                    Text(if (page == 5) "开始使用" else "下一步", color = muted, fontSize = 10.sp,
+                        modifier = Modifier.padding(top = 5.dp))
+                }
             }
         }
     }
