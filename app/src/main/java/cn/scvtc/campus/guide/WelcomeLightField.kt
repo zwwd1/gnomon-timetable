@@ -86,21 +86,31 @@ internal class WelcomeLightField(context: Context) : ViewGroup(context) {
             removeCallbacks(tick)
             if (isAttachedToWindow && windowVisibility == VISIBLE && motion) post(tick)
         }
-        override fun onAttachedToWindow() { super.onAttachedToWindow(); updateTicker() }
-        override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            // Rasterize at the child's measured size before its parent scales the texture.
+            // A transformed display list alone would still shade the full-screen pixel area.
+            setLayerType(LAYER_TYPE_HARDWARE, null)
+            updateTicker()
+        }
+        override fun onDetachedFromWindow() {
+            removeCallbacks(tick)
+            setLayerType(LAYER_TYPE_NONE, null)
+            super.onDetachedFromWindow()
+        }
         override fun onWindowVisibilityChanged(visibility: Int) {
             super.onWindowVisibilityChanged(visibility)
             updateTicker()
         }
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { staticPaint() }
         override fun onDraw(canvas: Canvas) {
-            shader?.let {
+            if (canvas.isHardwareAccelerated && shader != null) shader.let {
                 it.setFloatUniform("extent", width.toFloat(), height.toFloat())
                 it.setFloatUniform("age", age)
                 it.setFloatUniform("warm", if (warm) 1f else 0f)
                 it.setFloatUniform("night", if (dark) 1f else 0f)
                 paint.shader = it
-            }
+            } else staticPaint()
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         }
     }
