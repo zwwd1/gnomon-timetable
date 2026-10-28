@@ -1,2 +1,1 @@
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
-    android:src="@drawable/campus_icon_portrait" android:gravity="fill" android:filter="true" />
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/brand_app_icon" />

@@ -69,14 +69,13 @@ internal fun launcherAliasClassName(alias: LauncherAlias): String =
     LauncherAliasNamespace + alias.classSuffix
 
 /**
- * Direct raster resource for Compose and widgets. Launcher adaptive icons stay
- * on the existing aliases; painterResource cannot load XML bitmap wrappers.
+ * Direct vector for Compose and widgets; launcher aliases retain their existing identities.
  */
 @Suppress("UNUSED_PARAMETER")
 fun currentIconResId(
     context: Context,
     darkTheme: Boolean = AppIconManager.currentDarkTheme(context)
-): Int = com.xiaomanjun.sleepdownschedule.R.drawable.campus_icon_portrait
+): Int = com.xiaomanjun.sleepdownschedule.R.drawable.brand_app_icon
 
 /** Fixed full-color drawable aliases for SystemUI, sharing each explicit light/dark PNG. */
 fun currentLiveUpdateIconResId(context: Context): Int {

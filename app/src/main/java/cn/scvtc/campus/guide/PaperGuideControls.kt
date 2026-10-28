@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 /** Press feedback follows the Gnomon surface's elastic highlight without sampling a backdrop. */
 @Composable
 internal fun PaperGuideArrow(warm: Boolean, dark: Boolean, reduceMotion: Boolean,
-    description: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    description: String, modifier: Modifier = Modifier, enabled: Boolean = true, circular: Boolean = false, onClick: () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     val amount by animateFloatAsState(if (pressed) 1f else 0f,
@@ -42,21 +42,23 @@ internal fun PaperGuideArrow(warm: Boolean, dark: Boolean, reduceMotion: Boolean
     LaunchedEffect(interactions) { interactions.interactions.collect {
         if (it is PressInteraction.Press) touch = it.pressPosition
     } }
-    val ink = if (dark) Color(0xFFF1F1EF) else Color(0xFF242424)
-    val paper = if (dark) Color(0xFF151515) else Color.White
-    val corner = if (warm) 18.dp else 32.dp
+    val accent = if (warm) Color(0xFF4385EF) else Color(0xFF2AA991)
+    val ink = if (dark) Color.White.copy(alpha = .15f) else accent.copy(alpha = .10f)
+    val paper = if (dark) Color.White else accent
+    val corner = if (circular || !warm) 32.dp else 22.dp
     Box(modifier.size(64.dp).graphicsLayer {
         val scale = 1f + (if (warm) .045f else .035f) * amount
         scaleX = scale; scaleY = scale
         alpha = if (enabled) 1f else .45f
     }.clip(RoundedCornerShape(corner)).drawWithCache {
         val spot = if (touch.isSpecified) touch else Offset(size.width / 2f, size.height / 2f)
-        val shine = Brush.radialGradient(listOf(paper.copy(alpha = .55f), Color.Transparent),
+        val shine = Brush.radialGradient(listOf(Color.White.copy(alpha = .8f), Color.Transparent),
             center = spot, radius = size.maxDimension * 1.2f)
         val radius = CornerRadius(corner.toPx())
         onDrawBehind {
             val p = amount.coerceIn(0f, 1f)
             drawRect(ink)
+            drawRoundRect(Color.White.copy(alpha = if (dark) .18f else .68f), cornerRadius = radius, style = Stroke(1.dp.toPx()))
             drawRect(shine, alpha = p * .7f)
             drawRoundRect(paper.copy(alpha = p * .45f), cornerRadius = radius, style = Stroke(1.2.dp.toPx()))
         }

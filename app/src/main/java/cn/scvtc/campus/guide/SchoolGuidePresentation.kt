@@ -56,10 +56,12 @@ fun SchoolGuidePresentation(
     initialPage: Int,
     reduceMotion: Boolean,
     onClose: () -> Unit,
+    onWelcomeVisibilityChanged: (Boolean) -> Unit = {},
     lessons: @Composable (onBackToWelcome: () -> Unit) -> Unit
 ) {
     // Existing reading progress is respected; finishing the guide resets it to the welcome stage.
     var showWelcome by rememberSaveable { mutableStateOf(initialPage == 0) }
+    LaunchedEffect(showWelcome) { onWelcomeVisibilityChanged(showWelcome) }
     var entering by remember { mutableStateOf(false) }
     val reveal = remember { Animatable(if (showWelcome) 0f else 1f) }
     val scope = rememberCoroutineScope()
@@ -109,70 +111,61 @@ fun SchoolGuidePresentation(
 }
 
 @Composable
-private fun WelcomeStage(
-    warm: Boolean,
-    reduceMotion: Boolean,
-    entering: Boolean,
-    onClose: () -> Unit,
-    onStart: () -> Unit,
-    modifier: Modifier,
-    onButtonPosition: (Offset) -> Unit
-) {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
-    val paper = if (dark) Color(0xFF151515) else Color.White
-    val ink = if (dark) Color(0xFFF1F1EF) else Color(0xFF242424)
-    val muted = if (dark) Color(0xFFB8B8B4) else Color(0xFF686864)
-    val art = remember { Animatable(if (reduceMotion) 1f else 0f) }
-    val copy = remember { Animatable(if (reduceMotion) 1f else 0f) }
+private fun WelcomeStage(warm: Boolean, reduceMotion: Boolean, entering: Boolean,
+    onClose: () -> Unit, onStart: () -> Unit, modifier: Modifier, onButtonPosition: (Offset) -> Unit) {
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var resumed by remember(life) { mutableStateOf(life.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) }
+    DisposableEffect(life) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            resumed = life.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+        life.addObserver(observer)
+        onDispose { life.removeObserver(observer) }
+    }
+    val scale = remember { Animatable(if (reduceMotion) 1f else .5f) }
+    val alpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val action = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    var originY by remember { mutableFloatStateOf(.43f) }
+    var rootTop by remember { mutableFloatStateOf(0f) }
+    var rootHeight by remember { mutableFloatStateOf(1f) }
     LaunchedEffect(reduceMotion) {
-        if (reduceMotion) { art.snapTo(1f); copy.snapTo(1f); action.snapTo(1f) }
+        if (reduceMotion) { scale.snapTo(1f); alpha.snapTo(1f); action.snapTo(1f) }
         else {
-            // Like the reference provision flow, admission, copy and action have separate timing.
-            launch {
-                art.animateTo(.92f, tween(480, easing = FastOutSlowInEasing))
-                art.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
-            }
-            launch { delay(220); copy.animateTo(1f, tween(850)) }
-            launch { delay(800); action.animateTo(1f, tween(420)) }
+            launch { scale.animateTo(.95f, tween(440, easing = androidx.compose.animation.core.CubicBezierEasing(.39f,.575f,.565f,1f)))
+                scale.animateTo(1f, tween(700, easing = androidx.compose.animation.core.CubicBezierEasing(.215f,.61f,.355f,1f))) }
+            launch { delay(60); alpha.animateTo(1f, tween(320)) }
+            launch { delay(1340); action.animateTo(1f, tween(450)) }
         }
     }
-    BoxWithConstraints(modifier.background(paper).safeDrawingPadding()) {
-        val compact = maxHeight < 650.dp
-        val artHeight = if (compact) 210.dp else 300.dp
-        Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (warm) "Gnomon" else "Lumen", color = muted, fontSize = 14.sp)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onClose, colors = ButtonDefaults.textButtonColors(contentColor = muted)) { Text("稍后体验", fontSize = 12.sp) }
+    Box(modifier.background(Color(0xFF060B15)).onGloballyPositioned {
+        rootTop = it.positionInRoot().y; rootHeight = it.size.height.toFloat().coerceAtLeast(1f)
+    }) {
+        androidx.compose.ui.viewinterop.AndroidView(factory = { WelcomeLightField(it) },
+            update = { it.configure(warm, resumed, reduceMotion, originY) }, modifier = Modifier.matchParentSize())
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onClose, colors = ButtonDefaults.textButtonColors(contentColor = Color.White.copy(alpha = .72f))) { Text("稍后体验", fontSize = 12.sp) }
             }
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Spacer(Modifier.height(if (compact) 8.dp else 35.dp))
-                PaperGuideArt(0, warm, dark, Modifier.fillMaxWidth().height(artHeight).graphicsLayer {
-                    alpha = art.value
-                    scaleX = .72f + .28f * art.value; scaleY = scaleX
-                    translationY = (1f - art.value) * 38.dp.toPx()
-                })
-                Column(Modifier.fillMaxWidth().padding(top = 28.dp).graphicsLayer {
-                    alpha = copy.value
-                    translationY = (1f - copy.value) * 34.dp.toPx()
-                }) {
-                    Text(if (warm) "Gnomon" else "Lumen", color = ink, fontSize = 40.sp, lineHeight = 49.sp,
-                        fontWeight = if (warm) FontWeight.Normal else FontWeight.Light,
-                        fontFamily = if (warm) androidx.compose.ui.text.font.FontFamily.Serif else androidx.compose.ui.text.font.FontFamily.SansSerif)
-                    Text("课程表", color = ink, fontSize = 24.sp, modifier = Modifier.padding(top = 2.dp))
-                    Text("几步说明，学会查课、同步和提醒。", color = muted, fontSize = 14.sp, lineHeight = 24.sp,
-                        modifier = Modifier.padding(top = 18.dp, bottom = 24.dp))
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 22.dp).graphicsLayer {
-                alpha = action.value; translationY = (1f - action.value) * 12.dp.toPx()
-            }, verticalAlignment = Alignment.CenterVertically) {
-                Text("开始了解", color = ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                PaperGuideArrow(warm, dark, reduceMotion, "开始了解，进入操作指南",
-                    modifier = Modifier.onGloballyPositioned { onButtonPosition(it.boundsInRoot().center) },
-                    enabled = action.value > .95f && !entering, onClick = onStart)
-            }
+            Spacer(Modifier.weight(.30f))
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.xiaomanjun.sleepdownschedule.R.drawable.brand_mark_cutout),
+                contentDescription = if (warm) "Gnomon 镂空标志" else "Lumen 镂空标志",
+                modifier = Modifier.size(92.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value })
+            Spacer(Modifier.height(22.dp))
+            Text(if (warm) "Gnomon" else "Lumen", fontSize = 40.sp, lineHeight = 48.sp, fontWeight = FontWeight.Medium,
+                color = Color.White, modifier = Modifier.onGloballyPositioned {
+                    originY = (it.boundsInRoot().center.y - rootTop) / rootHeight
+                }.graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value })
+            Text("课程表", fontSize = 17.sp, color = Color.White.copy(alpha = .8f),
+                modifier = Modifier.padding(top = 5.dp).graphicsLayer { this.alpha = alpha.value })
+            Spacer(Modifier.weight(.32f))
+            Text("先看演示，再开始你的校园日常", fontSize = 13.sp, color = Color.White.copy(alpha = .76f),
+                modifier = Modifier.graphicsLayer { this.alpha = action.value })
+            Spacer(Modifier.height(20.dp))
+            PaperGuideArrow(warm, true, reduceMotion, "开始了解，进入操作演示",
+                modifier = Modifier.onGloballyPositioned { onButtonPosition(it.boundsInRoot().center) }
+                    .graphicsLayer { this.alpha = action.value; scaleX = .9f + .1f * action.value; scaleY = scaleX },
+                enabled = action.value > .98f && !entering, circular = true, onClick = onStart)
+            Spacer(Modifier.weight(.14f))
         }
     }
 }

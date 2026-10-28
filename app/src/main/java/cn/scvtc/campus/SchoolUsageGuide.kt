@@ -16,10 +16,11 @@ fun SchoolUsageGuide(config: ScheduleConfigEntity, backdrop: Backdrop?, onDismis
     val context = LocalContext.current
     val prefs = remember(context) { context.applicationContext.getSharedPreferences("school-illustrated-guide-v2", Context.MODE_PRIVATE) }
     val initialPage = remember(prefs) { prefs.getInt("page", 0).coerceIn(0, 5) }
+    var welcomeVisible by remember { mutableStateOf(initialPage == 0) }
     val reduceMotion = !android.animation.ValueAnimator.areAnimatorsEnabled()
-    ImmersiveGuideWindow(onDismiss) {
+    ImmersiveGuideWindow(onDismiss, lightSystemBars = if (welcomeVisible) false else null) {
       SchoolGuidePresentation(warm = true, initialPage = initialPage,
-          reduceMotion = reduceMotion, onClose = onDismiss) { backToWelcome ->
+          reduceMotion = reduceMotion, onClose = onDismiss, onWelcomeVisibilityChanged = { welcomeVisible = it }) { backToWelcome ->
         SchoolGuideDeck("Gnomon 课程表", "个人中心", Modifier.fillMaxSize(), initialPage,
             reduceMotion = reduceMotion,
             onPageChanged = { prefs.edit().putInt("page", it).apply() },

@@ -17,13 +17,13 @@ import androidx.core.view.WindowCompat
 
 /** Full-window host for an immersive guide; it owns no backdrop sampling layer. */
 @Composable
-fun ImmersiveGuideWindow(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+fun ImmersiveGuideWindow(onDismiss: () -> Unit, lightSystemBars: Boolean? = null, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(
         dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false
     )) {
         val view = LocalView.current
         val surface = MaterialTheme.colorScheme.surface
-        val lightBars = surface.luminance() >= .5f
+        val lightBars = lightSystemBars ?: (surface.luminance() >= .5f)
         SideEffect {
             (view.parent as? DialogWindowProvider)?.window?.let { window ->
                 window.setBackgroundDrawable(ColorDrawable(surface.toArgb()))

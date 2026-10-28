@@ -27,27 +27,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** One illustration and three real steps per page. No simulated sign-in or nested demo cards. */
+/** A finite demonstration and three actual steps per page. */
 @Composable
 fun SchoolGuideDeck(appName: String, settingsLabel: String, modifier: Modifier = Modifier,
     initialPage: Int = 0, reduceMotion: Boolean = false, onPageChanged: (Int) -> Unit,
     onClose: () -> Unit, onFinish: () -> Unit, onConnect: () -> Unit, onBackToWelcome: () -> Unit) {
     val warm = appName.startsWith("Gnomon")
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
-    val paper = if (dark) Color(0xFF151515) else Color.White
+    val paper = MaterialTheme.colorScheme.surface
     val ink = if (dark) Color(0xFFF1F1EF) else Color(0xFF242424)
     val muted = if (dark) Color(0xFFB8B8B4) else Color(0xFF686864)
     val pager = rememberPagerState(initialPage.coerceIn(0, 5)) { 6 }
     val scope = rememberCoroutineScope()
     val callback by rememberUpdatedState(onPageChanged)
     LaunchedEffect(pager.settledPage) { callback(pager.settledPage) }
-    val admission = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val copy = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val actions = remember { Animatable(if (reduceMotion) 1f else 0f) }
     LaunchedEffect(reduceMotion) {
-        if (reduceMotion) { admission.snapTo(1f); copy.snapTo(1f); actions.snapTo(1f) }
+        if (reduceMotion) { copy.snapTo(1f); actions.snapTo(1f) }
         else {
-            launch { admission.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
             launch { delay(150); copy.animateTo(1f, tween(650)) }
             launch { delay(550); actions.animateTo(1f, tween(350)) }
         }
@@ -57,8 +55,8 @@ fun SchoolGuideDeck(appName: String, settingsLabel: String, modifier: Modifier =
     } }
     val page = pager.currentPage
     BackHandler { if (page > 0) navigate(page - 1) else onBackToWelcome() }
-    BoxWithConstraints(modifier.background(paper).safeDrawingPadding()) {
-        val artHeight = if (maxHeight < 660.dp) 158.dp else 220.dp
+    Box(modifier.background(paper).safeDrawingPadding()) {
+        val accent = if (warm) Color(0xFF4385EF) else Color(0xFF2AA991)
         Column(Modifier.fillMaxSize().padding(horizontal = 28.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(appName, color = ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -68,14 +66,14 @@ fun SchoolGuideDeck(appName: String, settingsLabel: String, modifier: Modifier =
             HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 0) { index ->
                 val lesson = paperLesson(index, settingsLabel, warm)
                 var expanded by rememberSaveable(index) { mutableStateOf(false) }
+                var activeStep by remember(index) { mutableIntStateOf(0) }
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 12.dp)) {
-                    PaperGuideArt(index, warm, dark, Modifier.fillMaxWidth().height(artHeight).graphicsLayer {
-                        val distance = ((pager.currentPage - index) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
-                        translationX = if (reduceMotion) 0f else distance * size.width * .15f
-                        translationY = if (reduceMotion) 0f else (1f - admission.value) * 24.dp.toPx()
-                        alpha = admission.value * (1f - abs(distance) * .25f)
-                        scaleX = .9f + .1f * admission.value; scaleY = scaleX
-                    })
+                    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f)) {
+                        GuideScenePlayer(index, warm, dark,
+                            active = pager.settledPage == index && !pager.isScrollInProgress, reduceMotion = reduceMotion,
+                            onStep = { activeStep = it })
+                    }
                     Column(Modifier.fillMaxWidth().graphicsLayer {
                         alpha = copy.value
                         translationY = if (reduceMotion) 0f else (1f - copy.value) * 28.dp.toPx()
@@ -85,8 +83,8 @@ fun SchoolGuideDeck(appName: String, settingsLabel: String, modifier: Modifier =
                         Spacer(Modifier.height(18.dp))
                         lesson.steps.forEachIndexed { number, step ->
                             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.Top) {
-                                Text("${number + 1}.", color = muted, fontSize = 14.sp, lineHeight = 23.sp, modifier = Modifier.width(25.dp))
-                                Text(step, color = ink, fontSize = 14.sp, lineHeight = 23.sp, modifier = Modifier.weight(1f))
+                                Text("${number + 1}.", color = if (number == activeStep) accent else muted, fontSize = 14.sp, lineHeight = 23.sp, modifier = Modifier.width(25.dp))
+                                Text(step, color = if (number == activeStep) accent else ink, fontSize = 14.sp, lineHeight = 23.sp, modifier = Modifier.weight(1f))
                             }
                         }
                         TextButton(onClick = { expanded = !expanded }, colors = ButtonDefaults.textButtonColors(contentColor = muted),
@@ -150,7 +148,7 @@ private fun paperLesson(page: Int, settings: String, warm: Boolean): PaperLesson
             "把导出的文件保存好，再到新手机导入并核对预览。", "检查课程、作息和提醒，最后重新登录学校账号。"),
             if (warm) "完整备份与普通课表导出的内容不同；迁移时选择需要的方式，并在恢复前核对预览。普通导出不包含学校密码。两款应用的数据不会自动共享。"
             else "CSV / ICS / HTML 是课程导出，不是完整设置备份。本机历史保护不能替代可迁移文件，云服务目前暂停。换手机后重新核对学期日期、节次作息和提醒；普通导出不包含学校密码。")
-        else -> PaperLesson("按你的习惯来", listOf("在「$settings」调整外观、字体和动效。", "用「检查更新」查看版本，原签名安装包可直接覆盖。", "以后想再看步骤，从「使用指南」重新打开。"),
+        else -> PaperLesson("按你的习惯来", listOf("在「$settings」调整外观、字体和动效。", "在「检查更新」查看新版本，按提示下载并安装。", "以后想再看步骤，从「使用指南」重新打开。"),
             "感觉动画太多时可以开启减少动效。反馈问题时请写清版本、机型、从哪个入口点了什么，并隐藏学号、密码和个人成绩。点击右下角箭头会完成指南，回到应用。")
     }
 }
