@@ -2,6 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>
+        <!-- Keep the published ColorOS bridge identity in production; isolate local benchmarks. -->
+        <provider
+            android:name=".feature.coloros.ColorOSCourseExportProvider"
+            android:authorities="${applicationId}.coloros.course"
+            android:enabled="false"
+            tools:replace="android:authorities,android:enabled" />
         <profileable
             android:shell="true"
             tools:targetApi="q" />
