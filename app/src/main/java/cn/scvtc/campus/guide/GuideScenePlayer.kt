@@ -193,14 +193,16 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
             if(variant == 0) { if(g)128f-16f*detailFocus else 63f+80f*detailFocus }
             else if(variant == 1) { if(g)106f else 94f }
             else 112f-58f*ease(1750f,2250f,time)
-        } else if (page == 2) 112f else 125f
+        } else if (page == 2) {
+            if (g && variant == 1) 112f-66f*ease(3450f,3820f,time)*(1-ease(4380f,4800f,time)) else 112f
+        } else 125f
         val k = .88f + ((if(page == 2)1.8f else if(page == 1)1.68f else 1.54f)-.88f)*focus
         val scale = min(size.width/128f,size.height/230f)*k
         val origin = Offset(size.width/2-50*scale,size.height/2-(108+(targetY-108)*focus)*scale)
         pressure = press(t,720f,810f,820f,1010f)
         withTransform({ translate(origin.x,origin.y); scale(scale,scale,Offset.Zero) }) {
             box(0f,0f,100f,216f,12f,phone);edge(0f,0f,100f,216f,12f,.55f)
-            if(page!=1)text(if(page==2)"课表设置" else if(page==5)"外观与工具" else if(page==3)"教务与成绩" else if(page==4)"备份与导出" else "连接学校",9f,14f,5.1f)
+            if(page!=1 && !(g && page==2 && variant==1))text(if(page==2)"课表设置" else if(page==5)"外观与工具" else if(page==3)"教务与成绩" else if(page==4)"备份与导出" else "连接学校",9f,14f,5.1f)
             box(37f,208f,26f,1.8f,1f,stroke,.5f)
             when(page) {
                 0 -> connection(variant,t)
@@ -335,7 +337,7 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
             else -> {finger(78f,12f,3950f,230f,4300f);pressure=press(t,4200f,4300f,4350f,4500f)}
         }
     }
-    private fun bell(t: Float){text("节次时间",9f,35f,4.2f,muted)
+    private fun bell(t: Float){if(g){gnomonBell(t);return};text("节次时间",9f,35f,4.2f,muted)
         listOf(look.start+"–"+look.end,"09:25–10:10","10:30–11:15","11:25–12:10").forEachIndexed{i,v->val y=49f+i*24;box(7f,y,86f,22f,5f,tile,.6f);text("第 ${i+1} 节",12f,y+13,4.3f);box(49f,y+4,38f,14f,7f,panel);text(v,52f,y+13,3.7f)}
         finger(69f,60f);shine(49f,53f,38f,14f,7f,pressure)
         val show=guideMenuProgress(t-820)*(1-ease(3300f,3550f,t))
@@ -347,6 +349,43 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
         }
         if(t in 1450f..2680f){finger(40f,124-11*ease(1850f,2240f,t),1500f,300f,2300f);pressure=press(t,1780f,1850f,2300f,2470f)}
         if(t>=2750){finger(70f,152f,2770f,300f,3300f);pressure=press(t,3100f,3200f,3300f,3470f);shine(52f,146f,35f,13f,7f,pressure)}
+    }
+    private fun gnomonBell(t: Float) {
+        val hour=look.start.substringBefore(':').toIntOrNull()?.coerceIn(0,23)?:8
+        val minute=look.start.substringAfter(':',"30").toIntOrNull()?.coerceIn(0,59)?:30
+        val endHour=look.end.substringBefore(':').toIntOrNull()?.coerceIn(0,23)?:9
+        val endMinute=look.end.substringAfter(':',"15").toIntOrNull()?.coerceIn(0,59)?:15
+        val step=if(minute<59 && endHour*60+endMinute>hour*60+minute+1)1 else if(minute>0)-1 else 0
+        fun digits(value:Int)=value.toString().padStart(2,'0')
+        val changed=digits(hour)+":"+digits(minute+step)
+        val editing=t>=820f && t<4300f
+        if(editing) {
+            text("取消",6f,14f,4f);text("逐节编辑作息",25f,14f,4.8f);text("完成",83f,14f,4f)
+            text("开始与结束分别选择，核对后完成",8f,34f,3.6f,muted);text("上午",10f,55f,4f,muted)
+            box(7f,64f,86f,62f);text("第 1 节 · 开始",12f,82f,4.1f);text(if(t>=3300f)changed else look.start,65f,82f,4.2f)
+            line(11f,94f,89f,94f);text("结束",12f,112f,4.1f);text(look.end,65f,112f,4.2f)
+            box(7f,133f,86f,51f);text("第 2 节 · 开始",12f,151f,4f);text("09:25",65f,151f,4f);text("结束",12f,172f,4f);text("10:10",65f,172f,4f)
+        } else {
+            text("编辑作息",10f,14f,5.1f);box(7f,28f,86f,38f);text("作息名称",12f,42f,4.3f);text("默认作息",64f,42f,4f,muted);text("生效方式 · 始终生效",12f,57f,3.7f,muted)
+            box(7f,73f,34f,13f,7f,panel);edge(7f,73f,34f,13f,7f);text("逐节编辑",13f,82f,3.8f);text("时间轴与课间",47f,82f,3.8f,muted);text("上午",45f,97f,3.8f,muted)
+            box(7f,102f,86f,86f);listOf((if(t>=4300f)changed else look.start)+"–"+look.end,"09:25–10:10","10:30–11:15","11:25–12:10").forEachIndexed{i,value->
+                val y=116f+i*20;text("第 ${i+1} 节",12f,y,4.2f);text(value,53f,y,3.8f);text("›",87f,y,4.6f,muted)}
+        }
+        finger(71f,114f);shine(51f,104f,39f,18f,6f,pressure)
+        val show=guideMenuProgress(t-820f)*(1-ease(3300f,3550f,t))
+        if(show>.001f) {
+            box(1f,20f,98f,186f,3f,Color.Black,.13f*show.coerceIn(0f,1f));box(6f,79f,88f,88f,9f,panel,show);edge(6f,79f,88f,88f,9f)
+            text("选择时间",29f,95f,7f);box(12f,116f,76f,12f,4f,tile)
+            text(digits((hour+23)%24)+"时",25f,113f,4.5f,muted);text(digits(hour)+"时",24f,124f,5.9f);text(digits((hour+1)%24)+"时",25f,135f,4.5f,muted)
+            val shift=11f*step*ease(1850f,2240f,t)
+            with(s){clipRect(57f,103f,87f,141f){for(i in -2..2) {
+                val value=minute+i;if(value in 0..59)text(digits(value)+"分",64f,124f+i*11f-shift,if(value==minute+step)5.9f else 4.5f,if(value==minute+step)ink else muted)
+            }}}
+            box(12f,146f,35f,13f,7f);box(52f,146f,35f,13f,7f,stroke,.4f);text("取消",24f,154f,4.2f);text("确定",64f,154f,4.2f)
+        }
+        if(t in 1450f..2680f){finger(73f,124f-11f*step*ease(1850f,2240f,t),1500f,300f,2300f);pressure=press(t,1780f,1850f,2300f,2470f)}
+        if(t>=2750f && t<3450f){finger(70f,152f,2770f,300f,3300f);pressure=press(t,3100f,3200f,3300f,3470f);shine(52f,146f,35f,13f,7f,pressure)}
+        if(t>=3450f){finger(87f,12f,3500f,350f,4150f);pressure=press(t,4000f,4100f,4150f,4300f);shine(79f,5f,17f,15f,5f,pressure)}
     }
     private fun calendar(t: Float){text("学期与周次",10f,39f,5.2f);box(8f,56f,84f,23f);text(if(g)"学期开始日期" else "第一周开始日期",14f,70f,4.4f);finger(65f,67f)
         val p=guideMenuProgress(t-820)*(1-ease(3500f,3750f,t))
