@@ -274,7 +274,7 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
             box(source.left,source.top,source.width,source.height,look.corner.coerceAtMost(3f),tile,look.opacity*(if(g)1f else .55f))
             if(!g){edge(source.left,source.top,source.width,source.height,3f);box(source.left+.4f,source.top+3,.7f,source.height-6,.3f,stroke,.65f)}
             text(if(g)"高等" else "数据",source.left+1,source.top+5,3.4f);text(if(g)"数学" else "结构",source.left+1,source.top+9,3.4f)
-            text("示例",source.left+1,source.top+15,2.7f,muted);text("教师",source.left+1,source.top+19,2.7f,muted);text("A203",source.left+1,source.top+25,2.7f,muted);shine(source.left,source.top,source.width,source.height,3f,p)
+            text(if(g)"教学楼" else "示例",source.left+1,source.top+15,2.7f,muted);text(if(g)"A203" else "教师",source.left+1,source.top+19,2.7f,muted);text(if(g)"示例教师" else "A203",source.left+1,source.top+25,2.7f,muted);shine(source.left,source.top,source.width,source.height,3f,p)
         }}
         if(variant==0){val opening=t<2480;val raw=if(opening)((t-820)/guideCourseOpenMillis()).coerceIn(0f,1f) else 1-((t-2480)/guideCourseCloseMillis()).coerceIn(0f,1f)
             if(t>=820 && raw>0){box(1f,18f,98f,187f,3f,Color.Black,.15f*raw)
@@ -379,7 +379,7 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
     private fun backup(v: Int,t: Float){val label=if(g)listOf("创建完整备份","导出课表文件","备份恢复预览")[v] else listOf("CSV 表格导出","ICS 日历导出","HTML 课表导出")[v]
         text(label,9f,42f,5.6f);box(9f,57f,82f,48f);text(if(g&&v==2)"恢复前检查课程与设置" else "选择要导出的课表",15f,73f,4.5f);text(if(g)"备份与普通导出内容不同" else "课程导出不等于完整备份",15f,90f,3.6f,muted)
         box(9f,132f,82f,22f,7f,stroke,.6f);text(if(g&&v==2)"核对预览后确认" else "选择保存位置",25f,146f,4.7f);finger(52f,143f);shine(9f,132f,82f,22f,7f,pressure)
-        if(t>1150){box(5f,131f,90f,67f,7f,panel,ease(1150f,1430f,t));text(if(g&&v==2)"课程  ·  作息  ·  提醒" else "选择保存位置",12f,145f,4.8f);text(if(g)"课表备份.sleepdown" else listOf("我的课表.csv","我的课表.ics","我的课表.html")[v],12f,160f,4.1f,muted);text(if(g&&v==2)"确认恢复" else "保存",70f,185f,4.3f)}
+        if(t>1150){box(5f,131f,90f,67f,7f,panel,ease(1150f,1430f,t));text(if(g&&v==2)"课程  ·  作息  ·  提醒" else "选择保存位置",12f,145f,4.8f);text(if(g){if(v==1)"我的课表.json" else "课表备份.sleepdown"} else listOf("我的课表.csv","我的课表.ics","我的课表.html")[v],12f,160f,4.1f,muted);text(if(g&&v==2)"确认恢复" else "保存",70f,185f,4.3f)}
     }
     private fun appearance(t: Float){val q=ease(1850f,2350f,t);val radius=(look.corner+q*2).coerceIn(1f,8f);box(8f,43f,84f,47f,radius,tile,look.opacity);edge(8f,43f,84f,47f,radius);text("高等数学",15f,57f,6f);text("教学楼 A203",15f,69f,4f,muted);text("15:50–17:30",15f,80f,4f,muted);shine(8f,43f,84f,47f,radius,pressure)
         text("课程卡片",10f,111f,4.7f);text("圆角与透明度",12f,130f,4.5f,muted);line(13f,143f,87f,143f,.8f);val knob=28+44*q;box(13f,142f,knob-13,2f,1f,stroke,.8f);box(knob-3,140f,6f,6f,3f,Color.White,.9f);text("按压与高光",12f,169f,4.5f,muted)
