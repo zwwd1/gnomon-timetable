@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -89,9 +90,9 @@ internal fun GuideScenePlayer(page: Int, warm: Boolean, dark: Boolean, active: B
         Row(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             repeat(3) { index ->
-                Box(Modifier.size(30.dp).clickable(role = Role.Tab, onClick = {
+                Box(Modifier.size(44.dp).clickable(role = Role.Tab, onClick = {
                     scope.launch { if (reduceMotion) pager.scrollToPage(index) else pager.animateScrollToPage(index) }
-                }).semantics { contentDescription = sceneCaption(page, index, warm) },
+                }).semantics { contentDescription = sceneCaption(page, index, warm); selected = pager.settledPage == index },
                     contentAlignment = Alignment.Center) {
                     Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.onSurface.copy(
                         alpha = if (pager.settledPage == index) .75f else .18f), CircleShape))
@@ -187,15 +188,17 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
         val t = if (page == 1 && variant == 1) time + 3000 else time
         val duration = sceneDuration(page,variant).toFloat()
         val focus = if (reduced) 1f else ease(0f,560f,time)*(1-ease(duration-950,duration-350,time))
-        val menuFocus = if (page == 1 && variant == 1 && g) 1f else 0f
-        val targetY = if (page == 1) 146f-30f*menuFocus else if (page == 2) 112f else 125f
+        val detailFocus = ease(820f,1250f,time)*(1-ease(2480f,2900f,time))
+        val targetY = if (page == 1) {
+            if(variant == 0) 63f+80f*detailFocus else if(variant == 1) 94f else 112f
+        } else if (page == 2) 112f else 125f
         val k = .88f + ((if(page == 2)1.8f else if(page == 1)1.68f else 1.54f)-.88f)*focus
         val scale = min(size.width/128f,size.height/230f)*k
         val origin = Offset(size.width/2-50*scale,size.height/2-(108+(targetY-108)*focus)*scale)
         pressure = press(t,720f,810f,820f,1010f)
         withTransform({ translate(origin.x,origin.y); scale(scale,scale,Offset.Zero) }) {
             box(0f,0f,100f,216f,12f,phone);edge(0f,0f,100f,216f,12f,.55f)
-            text(if(page==2)"课表设置" else if(page==5)"外观与工具" else if(page==3)"教务与成绩" else if(page==4)"备份与导出" else if(page==0)"连接学校" else "课程表",9f,14f,5.1f)
+            if(page!=1)text(if(page==2)"课表设置" else if(page==5)"外观与工具" else if(page==3)"教务与成绩" else if(page==4)"备份与导出" else "连接学校",9f,14f,5.1f)
             box(37f,208f,26f,1.8f,1f,stroke,.5f)
             when(page) {
                 0 -> connection(variant,t)
@@ -219,54 +222,104 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
         }
     }
 
-    private fun grid(){text("第 9 周",9f,27f,4.2f,muted)
-        listOf("一","二","三","四","五").forEachIndexed{i,v->text(v,24f+i*14,39f,3.7f,muted)}
-        repeat(11){line(18f,46f+it*13,92f,46f+it*13,.2f)};repeat(6){line(20f+it*14,44f,20f+it*14,178f,.16f)}
-        listOf("1","3","5","7","9").forEachIndexed{i,v->text(v,8f,54f+i*26,3.8f,muted)}
-        box(23f,48f,12f,25f,2.5f,tile,.6f);box(65f,87f,12f,25f,2.5f,tile,.6f);box(78f,140f,12f,25f,2.5f,tile,.55f)
+    private val courseRect get() = if(g) Rect(49f,48f,59.7f,77f) else Rect(17f,48f,27.7f,77f)
+    private val courseName get() = if(g) "高等数学" else "数据结构"
+    private fun scheduleHeader(week: Int = 9, day: Boolean = false) {
+        if(g) { text("第 ${week} 周",6f,9f,3.2f,muted);text("10月29日 周四",6f,19f,6.1f)
+            listOf("日","双","周").forEachIndexed{i,v->val x=61f+i*8
+                box(x,7f,7.2f,10f,5f,if((day&&i==0)||(!day&&i==2))tile else phone)
+                edge(x,7f,7.2f,10f,5f,.3f);text(v,x+1.7f,13.5f,3.1f)}
+            edge(87f,7f,8f,10f,5f,.4f);text("···",88f,13f,4f)
+        } else { text("10月29日⌄",5f,17f,7.5f);text("第 ${week} 周",6f,25f,3.3f,muted)
+            box(55f,7f,22f,12f,6f,tile,.4f);box(if(day)56f else 66f,8f,10f,10f,5f,stroke,.25f)
+            text("日",59f,15f,3.8f);text("周",69f,15f,3.8f);edge(80f,7f,8f,12f,5f,.45f);text("···",81f,14f,4f);edge(90f,7f,8f,12f,5f,.45f);text("↻",92f,15f,5f)
+        }
+        listOf("一","二","三","四","五","六","日").forEachIndexed{i,v->
+            val x=21f+i*11; if(i==3)box(x-3,29f,8f,14f,5f,stroke,.18f)
+            text(v,x,34f,3.2f,muted);text(listOf("26","27","28","29","30","31","1")[i],x-1,40f,3.9f)}
+        if(g) {box(27f,194f,48f,12f,6f,panel);edge(27f,194f,48f,12f,6f,.5f)
+            box(43f,195f,16f,10f,5f,stroke,.2f);text("成绩",31f,202f,2.9f);text("课表",47f,202f,2.9f);text("我的",63f,202f,2.9f)
+        }else{box(4f,194f,92f,12f,6f,panel,.9f);listOf("课表","待办","教务中心","设置").forEachIndexed{i,v->text(v,11f+i*22,202f,2.9f)}}
+    }
+    private fun grid(week: Int = 9) {
+        scheduleHeader(week)
+        val starts=listOf("08:30","09:25","10:30","11:25","14:00","14:55","15:50","16:45","19:20","20:15")
+        val ends=listOf("09:15","10:10","11:15","12:10","14:45","15:40","16:35","17:30","20:05","21:00")
+        if(!g)edge(5f,46f,90f,145f,7f,.45f)
+        repeat(10){i->val y=48f+i*14.2f;text("${i+1}",g.let{if(it)7f else 9f},y+4,3.8f)
+            text(starts[i],6f,y+8,2f,muted);text(ends[i],6f,y+11,2f,muted)
+            if(!g&&i>0)line(16f,y-1,95f,y-1,.15f)}
+        if(!g)repeat(8){line(16f+it*11,46f,16f+it*11,191f,.19f)}
+        // G uses filled cards on an open grid; L uses a bounded grid and outlined, tinted cards.
+        if(!g) {
+            listOf(Rect(50f,48f,60.7f,77f),Rect(61f,48f,71.7f,77f),Rect(17f,77f,27.7f,106f),Rect(39f,77f,49.7f,106f),Rect(50f,106f,60.7f,135f)).forEachIndexed{i,r->
+                box(r.left,r.top,r.width,r.height,3f,tile,.5f);edge(r.left,r.top,r.width,r.height,3f,.55f)
+                box(r.left+.3f,r.top+3,.6f,r.height-6,.3f,stroke,.5f)
+                text(if(i%2==0)"大学" else "课程",r.left+1,r.top+5,3.1f,muted);text(if(i%2==0)"英语" else "安排",r.left+1,r.top+9,3.1f,muted)}
+        }
     }
     private fun course(variant: Int,t: Float){grid()
         val long=press(t,3320f,3430f,3830f,4010f);val p=pressure+long
         val shrink=1-look.pressAmplitude.coerceIn(0f,.08f)*p.coerceIn(0f,1f)
-        with(s){withTransform({translate(52f,139f);scale(shrink,shrink,Offset.Zero);translate(-52f,-139f)}){
-            box(44f,126f,16f,26f,look.corner,tile,look.opacity);edge(44f,126f,16f,26f,look.corner)
-            text("高等",46f,133f,3.9f);text("数学",46f,138f,3.9f);text("A203",46f,147f,3.2f,muted);shine(44f,126f,16f,26f,look.corner,p)
+        val source=courseRect;val cx=source.center.x;val cy=source.center.y
+        with(s){withTransform({translate(cx,cy);scale(shrink,shrink,Offset.Zero);translate(-cx,-cy)}){
+            box(source.left,source.top,source.width,source.height,look.corner.coerceAtMost(3f),tile,look.opacity*(if(g)1f else .55f))
+            if(!g){edge(source.left,source.top,source.width,source.height,3f);box(source.left+.4f,source.top+3,.7f,source.height-6,.3f,stroke,.65f)}
+            text(if(g)"高等" else "数据",source.left+1,source.top+5,3.4f);text(if(g)"数学" else "结构",source.left+1,source.top+9,3.4f)
+            text("示例",source.left+1,source.top+15,2.7f,muted);text("教师",source.left+1,source.top+19,2.7f,muted);text("A203",source.left+1,source.top+25,2.7f,muted);shine(source.left,source.top,source.width,source.height,3f,p)
         }}
         if(variant==0){val opening=t<2480;val raw=if(opening)((t-820)/guideCourseOpenMillis()).coerceIn(0f,1f) else 1-((t-2480)/guideCourseCloseMillis()).coerceIn(0f,1f)
             if(t>=820 && raw>0){box(1f,18f,98f,187f,3f,Color.Black,.15f*raw)
                 if(g){val pose=guideCoursePose(raw,!opening);val r=pose.rect;box(r.left,r.top,r.width,r.height,pose.corner,panel);edge(r.left,r.top,r.width,r.height,pose.corner)
                     with(s){clipRect(r.left,r.top,r.right,r.bottom){
                         val a=pose.contentAlpha;val x=r.left;val y=r.top
-                        text("第 9 周 · 周三",x+7,y+10,3.8f,muted,a);text("关闭",x+r.width-16,y+10,3.8f,ink,a);text("高等数学",x+7,y+23,7f,ink,a)
-                        text("上课时间",x+7,y+36,3.7f,muted,a);text("15:50–17:30",x+7,y+45,5.5f,ink,a);text("上课地点",x+7,y+58,3.7f,muted,a);text("教学楼 A203",x+7,y+67,5.4f,ink,a)
+                        text("第 9 周 · 周四",x+7,y+10,3.8f,muted,a);text("关闭",x+r.width-16,y+10,3.8f,ink,a);text("高等数学",x+7,y+23,7f,ink,a)
+                        text("上课时间",x+7,y+36,3.7f,muted,a);text("08:30–10:10",x+7,y+45,5.5f,ink,a);text("上课地点",x+7,y+58,3.7f,muted,a);text("教学楼 A203",x+7,y+67,5.4f,ink,a)
                         text("授课教师 · 示例教师",x+7,y+79,3.7f,muted,a);text("上课周次 · 1–18 周",x+7,y+88,3.7f,muted,a);text("编辑课程",x+r.width-25,y+r.height-7,4f,ink,a)
                     }}
                 }else{val open=if(opening)guideSheetProgress(t-820) else raw;val y=216-110*open
                     box(4f,y,92f,106f,8f,panel);edge(4f,y,92f,106f,8f);box(46f,y+3,8f,1.1f,1f,stroke,.6f)
-                    text("课程详情",11f,y+12,3.6f,muted);text("×",87f,y+14,7f,muted);text("高等数学",11f,y+23,7f)
-                    box(10f,y+30,38f,27f);box(52f,y+30,38f,27f);text("上课时间",13f,y+37,3.5f,muted);text("15:50–17:30",13f,y+45,4.1f);text("周三 · 第 7–8 节",13f,y+52,3.4f)
+                    text("课程详情",11f,y+12,3.6f,muted);text("×",87f,y+14,7f,muted);text(courseName,11f,y+23,7f)
+                    box(10f,y+30,38f,27f);box(52f,y+30,38f,27f);text("上课时间",13f,y+37,3.5f,muted);text("08:30–10:10",13f,y+45,4.1f);text("周一 · 第 1–2 节",13f,y+52,3.4f)
                     text("上课地点",55f,y+37,3.5f,muted);text("教学楼 A203",55f,y+47,4.1f);text("教师  示例教师",11f,y+66,4f,muted);text("周次  1–18 周",11f,y+75,4f,muted)
                     box(10f,y+83,80f,17f);text("课程提醒",15f,y+93,4f);box(72f,y+87,13f,7f,4f,stroke,.7f);box(73f,y+88,6f,5f,3f,Color.White,.9f)
                 }
             }
-            finger(if(t>=2100){if(g)84f else 89f}else 52f,if(t>=2100){if(g)109f else 120f}else 139f,
+            finger(if(t>=2100){if(g)84f else 89f}else cx,if(t>=2100){if(g)109f else 120f}else cy,
                 if(t>=2100)2140f else 350f,if(t>=2100)260f else 370f,if(t>=2100)2480f else 820f)
             if(t>=2100)pressure=press(t,2400f,2480f,2480f,2660f)
-        }else{finger(52f,139f,3000f,320f,3830f);pressure=long
+        }else{finger(cx,cy,3000f,320f,3830f);pressure=long
             val menu=guideMenuProgress(t-3830)*(1-ease(5400f,5580f,t))
-            if(menu>.001f){val x=if(g)17f else 20f;val y=if(g)74f else 104f;val w=if(g)69f else 65f;val h=if(g)49f else 41f
+            if(menu>.001f){val x=if(g)32f else 20f;val y=if(g)81f else 89f;val w=if(g)59f else 65f;val h=if(g)49f else 41f
                 with(s){withTransform({translate(x+w/2,y+h*.9f);scale(.86f+.14f*menu,.86f+.14f*menu,Offset.Zero);translate(-x-w/2,-y-h*.9f)}){
-                    box(x,y,w,h,6f,panel,menu);edge(x,y,w,h,6f);text("高等数学",x+7,y+9,4.2f,muted,menu)
+                    box(x,y,w,h,6f,panel,menu);edge(x,y,w,h,6f);text(courseName,x+7,y+9,4.2f,muted,menu)
                     (if(g)listOf("快速编辑模式","编辑单节课","复制课程","移除课程") else listOf("开启提醒","复制教室")).forEachIndexed{i,v->text(v,x+10,y+18+i*(if(g)8 else 11),4.6f,ink,menu)}
                 }}
             }
         }
     }
-    private fun weekSwitch(t: Float){val swipe=ease(1200f,1650f,t);val day=ease(3100f,3450f,t);text(if(swipe>.5f)"第 10 周" else "第 9 周",9f,29f,5f)
-        box(61f,20f,30f,13f,7f);text(if(g)"日 双 周" else "日  周",65f,29f,4f)
-        if(day<.5f){with(s){withTransform({translate(-80f*swipe,0f)}){grid()}};if(swipe>.1f){box(26f,70f,22f,40f,4f,tile,swipe);text("高等数学",29f,83f,4.5f,ink,swipe)}}
-        else{repeat(3){i->box(9f,49f+i*45,82f,38f,7f);text(if(i==0)"高等数学" else if(i==1)"大学英语" else "课程安排",15f,62f+i*45,5.3f);text("时间 · 教室",15f,75f+i*45,4f,muted)}}
-        val p=ease(1200f,1650f,t);finger(if(t<2600)75-45*p else 69f,if(t<2600)96f else 26f,if(t<2600)500f else 2700f,350f,if(t<2600)1650f else 3100f);pressure=if(t<2600)press(t,1000f,1150f,1650f,1800f) else press(t,3000f,3100f,3200f,3400f)
+    private fun weekSwitch(t: Float) {
+        val swipe=ease(1200f,1650f,t);val day=ease(3100f,3450f,t);val week=if(swipe>.5f)10 else 9
+        if(day<.5f) {
+            scheduleHeader(week)
+            with(s){clipRect(5f,45f,96f,192f){
+                repeat(2){i->withTransform({translate((i-swipe)*91f,0f)}){
+                    grid(9+i);val r=courseRect;box(r.left,r.top,r.width,r.height,3f,tile,.7f)
+                    text(if(g)"高等" else "数据",r.left+1,r.top+6,3.3f);text(if(g)"数学" else "结构",r.left+1,r.top+11,3.3f)
+                }}
+            }}
+        } else {
+            scheduleHeader(week,day=true)
+            repeat(3){i->val y=49f+i*45
+                if(g){text(listOf("08:30","10:30","14:00")[i],6f,y+10,3.5f,muted);box(22f,y,72f,38f,5f,tile)
+                    text(if(i==0)courseName else if(i==1)"大学英语" else "课程安排",28f,y+11,5.3f);text("示例教师 · A203",28f,y+22,3.8f,muted);text("第 ${i*2+1}–${i*2+2} 节",28f,y+32,3.8f,muted)
+                }else{box(6f,y,89f,38f,7f,tile,.5f);edge(6f,y,89f,38f,7f,.55f);box(7f,y+6,1f,26f,.5f,stroke,.6f)
+                    text(if(i==0)courseName else if(i==1)"大学英语" else "课程安排",13f,y+12,5.5f);text("08:30–10:10 · A203",13f,y+25,4f,muted)}
+            }
+        }
+        finger(if(t<2600)75-45*swipe else if(g)64f else 61f,if(t<2600)96f else 13f,
+            if(t<2600)500f else 2700f,350f,if(t<2600)1650f else 3100f)
+        pressure=if(t<2600)press(t,1000f,1150f,1650f,1800f) else press(t,3000f,3100f,3200f,3400f)
     }
     private fun bell(t: Float){text("节次时间",9f,35f,4.2f,muted)
         listOf(look.start+"–"+look.end,"09:25–10:10","10:30–11:15","11:25–12:10").forEachIndexed{i,v->val y=49f+i*24;box(7f,y,86f,22f,5f,tile,.6f);text("第 ${i+1} 节",12f,y+13,4.3f);box(49f,y+4,38f,14f,7f,panel);text(v,52f,y+13,3.7f)}

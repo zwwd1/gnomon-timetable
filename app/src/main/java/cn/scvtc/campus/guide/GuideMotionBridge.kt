@@ -7,7 +7,7 @@ import com.xiaomanjun.sleepdownschedule.feature.course.editor.legacyCourseEditor
 import com.xiaomanjun.sleepdownschedule.feature.home.overlay.CourseShortcutOpenSpring
 import com.xiaomanjun.sleepdownschedule.glass.LiquidMorphInput
 import com.xiaomanjun.sleepdownschedule.glass.LiquidMorphDirection
-private val demoSource=Rect(44f,126f,60f,152f)
+private val demoSource=Rect(49f,48f,59.7f,77f)
 private val demoTarget=Rect(6f,98f,94f,206f)
 private val demoMorph=legacyCourseEditorMorphSpec(demoSource,demoTarget,2.5f,7f,10f,0f,0f,true)
 internal fun guideCourseOpenMillis()=CourseEditorOpenDurationMillis.toFloat()
