@@ -17,6 +17,6 @@ internal enum class GuideStep {
 
     companion object {
         fun afterWelcome(alreadyRead: Boolean) = if (alreadyRead) Readiness else Notice
-        fun initial(savedPage: Int) = if (savedPage > 0) Lessons else Welcome
+        fun initial(savedPage: Int, alreadyRead: Boolean) = if (savedPage > 0 && alreadyRead) Lessons else Welcome
     }
 }

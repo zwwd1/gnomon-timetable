@@ -1,5 +1,7 @@
 package com.xiaomanjun.sleepdownschedule.feature.home.day
 
+import cn.scvtc.campus.motion.coursePressFeedback
+
 import com.xiaomanjun.sleepdownschedule.feature.agent.excludeHomeAssistantPull
 
 import androidx.compose.runtime.SideEffect
@@ -2260,7 +2262,7 @@ fun CourseCard(course: CourseEntity, periods: List<PeriodEntity>, showTime: Bool
             backdrop = backdrop,
             config = config,
             course = course,
-            modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.semantics {
+            modifier = Modifier.fillMaxWidth().coursePressFeedback(RoundedRectangle(24.dp), enabled=onClick!=null).then(if (onClick != null) Modifier.semantics {
                 semanticClick("查看课程") { onClick(ownBounds[0]); true }
                 semanticLongClick("编辑课程") {
                     ownBounds[0]?.let { bounds ->

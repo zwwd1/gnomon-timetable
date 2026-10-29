@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -45,7 +46,7 @@ fun FeatureCoursePreview(modifier: Modifier = Modifier, reduceMotion: Boolean = 
     val (active, bounds) = rememberPreviewVisibility()
     Surface(modifier.fillMaxWidth().onGloballyPositioned(bounds), shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)) {
-        GuideCourseScene(active, reduceMotion, Modifier)
+        GuideScenePlayer(1, true, MaterialTheme.colorScheme.surface.luminance()<.5f, active, reduceMotion, onStep={})
     }
 }
 
@@ -53,36 +54,13 @@ fun FeatureCoursePreview(modifier: Modifier = Modifier, reduceMotion: Boolean = 
 fun FeatureBellPreview(start: String, end: String, modifier: Modifier = Modifier,
     reduceMotion: Boolean = !android.animation.ValueAnimator.areAnimatorsEnabled()) {
     val (active, bounds) = rememberPreviewVisibility()
-    val clock = remember { Animatable(0f) }
-    LaunchedEffect(active, reduceMotion) {
-        if (reduceMotion) clock.snapTo(1f)
-        else if (active) while (true) {
-            clock.snapTo(0f); clock.animateTo(1f, tween(1800)); delay(850)
-        }
-    }
-    val currentStart = start.ifBlank { "待设置" }
-    val currentEnd = end.ifBlank { "待设置" }
-    val accent = MaterialTheme.colorScheme.primary
-    Surface(modifier.fillMaxWidth().onGloballyPositioned(bounds), shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)) {
-        Box {
-            Column(Modifier.fillMaxWidth().padding(22.dp)) {
-                Text("作息预览", fontSize = 14.sp)
-                Spacer(Modifier.height(20.dp))
-                Text("第 1 节", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                Text(currentStart + " — " + currentEnd, fontSize = 27.sp, modifier = Modifier.padding(top = 6.dp))
-                Text("修改下方节次时间，这里立即更新", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 16.dp))
-            }
-            Canvas(Modifier.matchParentSize()) {
-                if (!reduceMotion) {
-                    val p = clock.value
-                    val alpha = ((p / .15f).coerceIn(0f,1f) * ((1f-p)/.2f).coerceIn(0f,1f))
-                    val x = size.width * (.25f + .5f * p)
-                    drawCircle(accent.copy(alpha = .12f*alpha), 12.dp.toPx(), Offset(x, size.height-17.dp.toPx()))
-                    drawCircle(accent.copy(alpha = alpha), 4.dp.toPx(), Offset(x, size.height-17.dp.toPx()))
-                }
-            }
+    Surface(modifier.fillMaxWidth().onGloballyPositioned(bounds), shape=RoundedCornerShape(28.dp),
+        color=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.45f)) {
+        Column {
+            GuideScenePlayer(2, true, MaterialTheme.colorScheme.surface.luminance()<.5f, active, reduceMotion,
+                look=currentGuideSceneLook().copy(start=start,end=end),onStep={})
+            Text("当前第 1 节："+start.ifBlank{"待设置"}+" — "+end.ifBlank{"待设置"},
+                fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(14.dp))
         }
     }
 }

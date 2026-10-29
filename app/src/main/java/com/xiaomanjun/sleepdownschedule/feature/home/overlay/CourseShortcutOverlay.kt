@@ -44,6 +44,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+internal val CourseShortcutOpenSpring = spring<Float>(dampingRatio=.9f,stiffness=380f)
+
 internal data class CourseShortcutRequest(
     val course: CourseEntity,
     val week: Int,
@@ -83,7 +85,7 @@ internal class CourseShortcutController(private val scope: CoroutineScope) {
                     1.015f at 215
                 })
             }
-            progress.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 380f))
+            progress.animateTo(1f, CourseShortcutOpenSpring)
         }
     }
 

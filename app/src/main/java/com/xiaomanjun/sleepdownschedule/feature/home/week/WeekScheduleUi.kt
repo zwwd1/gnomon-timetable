@@ -1,5 +1,7 @@
 package com.xiaomanjun.sleepdownschedule.feature.home.week
 
+import cn.scvtc.campus.motion.coursePressFeedback
+
 import com.xiaomanjun.sleepdownschedule.core.ui.text.LocalCourseTextMotionFrozen
 
 import com.xiaomanjun.sleepdownschedule.feature.agent.excludeHomeAssistantPull
@@ -3433,6 +3435,7 @@ fun WeekCourseBlock(
             modifier = sharedModifier
                 .then(tailModifier)
                 .courseRemovalMotion(course, editWeek, courseCardBaseColor(config, course))
+                .coursePressFeedback(cardShape, enabled=!editMode && copyMotion?.active!=true)
                 .then(bodyGestureModifier)
                 .semantics {
                     if (copyMotion?.active != true) {

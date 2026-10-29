@@ -35,15 +35,18 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun GuideNotice(alreadyRead: Boolean, onBack: () -> Unit, onContinue: () -> Unit) {
     var checked by rememberSaveable { mutableStateOf(alreadyRead) }
-    GuideStepPage("使用前，先了解这三件事", "一分钟，把第一次使用说清楚",
+    var details by rememberSaveable { mutableStateOf(false) }
+    GuideStepPage("开始前，说清楚", "使用说明与非官方声明",
         onBack, "继续", checked, onContinue) {
-        GuideFact("01", "账号在学校页面登录", "输入学校学号和密码；验证码或安全确认也在学校页面完成。这里的演示不会替你登录。")
-        GuideFact("02", "等课程保存，再返回课表", "登录成功后还需要同步课程。保存完成后，已保存课表可以离线查看。")
-        GuideFact("03", "提醒需要通知权限", "不授权也能查看课表。需要提醒时，再到系统设置开启通知。")
+        GuideFact("01", "非官方项目声明", "项目由社区维护，不代表学校。课程、成绩和作息以学校教务系统及学校通知为准。")
+        GuideFact("02", "学校认证由本人完成", "输入学号和学校密码，按学校要求完成额外验证。登录成功后还需要等待课程同步保存。不要把密码、验证码或 Cookie 发给维护者。")
+        GuideFact("03", "演示不操作真实数据", "这些是原生绘制的示例，不会替你登录、改课或导出。通知可按需授权；未授权也能查看课表。")
+        TextButton(onClick={ details=!details }) { Text(if(details) "收起隐私与开源说明" else "隐私与开源说明 ⌄") }
+        if(details) Text(guidePrivacySummary, fontSize=13.sp, lineHeight=23.sp, color=MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = { checked = it })
             .padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked, onCheckedChange = null)
-            Text("我已了解以上使用说明", Modifier.padding(start = 10.dp), fontSize = 15.sp)
+            Text("我已了解使用说明与非官方声明", Modifier.padding(start = 10.dp), fontSize = 15.sp)
         }
     }
 }

@@ -22,8 +22,8 @@ fun SchoolUsageGuide(config: ScheduleConfigEntity, backdrop: Backdrop?, onDismis
       CompositionLocalProvider(cn.scvtc.campus.guide.LocalGuideExampleConfig provides config) {
       SchoolGuidePresentation(warm = true, initialPage = initialPage,
           reduceMotion = reduceMotion, onClose = onDismiss,
-          initiallyRead = prefs.getInt("usage_notice_version", 0) >= 1,
-          onReadingConfirmed = { prefs.edit().putInt("usage_notice_version", 1).apply() },
+          initiallyRead = prefs.getInt("usage_notice_version", 0) >= 2,
+          onReadingConfirmed = { prefs.edit().putInt("usage_notice_version", 2).apply() },
           onFinish = { prefs.edit().putInt("page", 0).putBoolean("completed", true).apply(); onDismiss() },
           onWelcomeVisibilityChanged = { welcomeVisible = it }) { backToWelcome, completeGuide ->
         SchoolGuideDeck("Gnomon 课程表", "个人中心", Modifier.fillMaxSize(), initialPage,

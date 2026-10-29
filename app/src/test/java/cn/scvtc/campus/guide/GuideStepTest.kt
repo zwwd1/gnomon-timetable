@@ -11,8 +11,11 @@ class GuideStepTest {
     @Test fun acknowledgedReaderSkipsRepeatNoticeAndSavedLessonResumes() {
         assertEquals(GuideStep.Notice, GuideStep.afterWelcome(false))
         assertEquals(GuideStep.Readiness, GuideStep.afterWelcome(true))
-        assertEquals(GuideStep.Lessons, GuideStep.initial(3))
-        assertEquals(GuideStep.Welcome, GuideStep.initial(0))
+        assertEquals(GuideStep.Lessons, GuideStep.initial(3, true))
+        assertEquals(GuideStep.Welcome, GuideStep.initial(0, true))
+    }
+    @Test fun unreadNoticeCannotBeBypassedBySavedLesson() {
+        assertEquals(GuideStep.Welcome, GuideStep.initial(3, false))
     }
     @Test fun backFromCompletionReturnsToLessons() {
         assertEquals(GuideStep.Lessons, GuideStep.Complete.back())

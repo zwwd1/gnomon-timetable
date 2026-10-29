@@ -63,7 +63,7 @@ fun SchoolGuidePresentation(
     onWelcomeVisibilityChanged: (Boolean) -> Unit = {},
     lessons: @Composable (onBack: () -> Unit, onComplete: () -> Unit) -> Unit
 ) {
-    var step by rememberSaveable { mutableStateOf(GuideStep.initial(initialPage)) }
+    var step by rememberSaveable { mutableStateOf(GuideStep.initial(initialPage, initiallyRead)) }
     var acknowledged by rememberSaveable { mutableStateOf(initiallyRead) }
     val showWelcome = step == GuideStep.Welcome
     LaunchedEffect(showWelcome) { onWelcomeVisibilityChanged(showWelcome) }

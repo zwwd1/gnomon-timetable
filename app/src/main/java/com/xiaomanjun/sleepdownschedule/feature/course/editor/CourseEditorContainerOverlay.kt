@@ -125,7 +125,7 @@ import kotlin.math.sin
 private val CourseEditorOpenPositionEasing = CubicBezierEasing(0.18f, 0.72f, 0.18f, 1.0f)
 private val CourseEditorOpenSizeEasing = CubicBezierEasing(0.22f, 0.62f, 0.22f, 1.0f)
 private val CourseEditorClosePositionEasing = CubicBezierEasing(0.30f, 0.10f, 0.22f, 1.0f)
-private const val CourseEditorOpenDurationMillis = 240
+internal const val CourseEditorOpenDurationMillis = 240
 internal const val CourseEditorCloseDurationMillis = 200
 // The background zoom runs on its own, slower timeline than the card morph so it keeps
 // settling after the card has finished expanding/collapsing — reading as inertial pull
