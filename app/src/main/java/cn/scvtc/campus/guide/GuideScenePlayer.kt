@@ -75,7 +75,6 @@ private val GuideFingerYEase = CubicBezierEasing(.45f,0f,.25f,1f)
 @Composable
 internal fun GuideScenePlayer(page: Int, warm: Boolean, dark: Boolean, active: Boolean,
     reduceMotion: Boolean, modifier: Modifier = Modifier, look: GuideSceneLook? = null,
-    frameRateLimit: Int = 0,
     onStep: (Int) -> Unit) {
     // Matching end pages let the loop continue forward without a two-page reverse jump.
     val pager = rememberPagerState(initialPage = 1) { 5 }
@@ -99,7 +98,7 @@ internal fun GuideScenePlayer(page: Int, warm: Boolean, dark: Boolean, active: B
             val variant = (slot + 2) % 3
             SceneActor(page, variant, warm, dark,
                 active && visible && slot in 1..3 && !pager.isScrollInProgress && pager.settledPage == slot,
-                reduceMotion, currentLook, replay, frameRateLimit) {
+                reduceMotion, currentLook, replay) {
                 scope.launch {
                     if (!active || !visible || pager.isScrollInProgress || pager.settledPage != slot) return@launch
                     pager.animateScrollToPage(slot + 1, animationSpec = tween(220, easing = GuideCameraEase))
@@ -130,18 +129,8 @@ internal fun GuideScenePlayer(page: Int, warm: Boolean, dark: Boolean, active: B
 
 @Composable
 private fun SceneActor(page: Int, variant: Int, warm: Boolean, dark: Boolean, active: Boolean,
-    reduced: Boolean, look: GuideSceneLook, replay: Int, frameRateLimit: Int, onDone: () -> Unit) {
+    reduced: Boolean, look: GuideSceneLook, replay: Int, onDone: () -> Unit) {
     val clock = remember(page, variant) { Animatable(if (reduced) guideReducedSceneElapsed(page,variant,warm) else 0f) }
-    // Budget autoplay separately from touch feedback, preserving the timeline and system duration scale.
-    val drawTime by remember(clock, reduced, frameRateLimit) {
-        derivedStateOf(structuralEqualityPolicy()) {
-            val elapsed = clock.value
-            if (reduced || frameRateLimit <= 0) elapsed else {
-                val frameMillis = 1000f / frameRateLimit
-                (elapsed / frameMillis).toInt() * frameMillis
-            }
-        }
-    }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
     } }
@@ -159,7 +148,7 @@ private fun SceneActor(page: Int, variant: Int, warm: Boolean, dark: Boolean, ac
     }
     Canvas(Modifier.fillMaxSize().clipToBounds().semantics {
         contentDescription = "操作示意：${sceneCaption(page, variant, warm)}。示例不操作真实账号或课表。"
-    }) { ScenePainter(this, paint, warm, dark, latestLook).draw(page, variant, drawTime, reduced) }
+    }) { ScenePainter(this, paint, warm, dark, latestLook).draw(page, variant, clock.value, reduced) }
 }
 
 private fun ease(a: Float, b: Float, p: Float): Float {

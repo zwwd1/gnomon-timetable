@@ -45,8 +45,7 @@ internal fun rememberGuidePreviewVisibility(): Pair<Boolean, (androidx.compose.u
 fun FeatureCoursePreview(modifier: Modifier = Modifier, reduceMotion: Boolean = !android.animation.ValueAnimator.areAnimatorsEnabled()) {
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)) {
-        GuideScenePlayer(1, true, MaterialTheme.colorScheme.surface.luminance()<.5f, true, reduceMotion,
-            frameRateLimit=60,onStep={})
+        GuideScenePlayer(1, true, MaterialTheme.colorScheme.surface.luminance()<.5f, true, reduceMotion, onStep={})
     }
 }
 
@@ -57,7 +56,7 @@ fun FeatureBellPreview(start: String, end: String, modifier: Modifier = Modifier
         color=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.45f)) {
         Column {
             GuideScenePlayer(2, true, MaterialTheme.colorScheme.surface.luminance()<.5f, true, reduceMotion,
-                look=currentGuideSceneLook().copy(start=start,end=end),frameRateLimit=60,onStep={})
+                look=currentGuideSceneLook().copy(start=start,end=end),onStep={})
             Text("当前第 1 节："+start.ifBlank{"待设置"}+" — "+end.ifBlank{"待设置"},
                 fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(14.dp))
         }
