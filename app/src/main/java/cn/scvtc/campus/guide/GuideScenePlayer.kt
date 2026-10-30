@@ -1,7 +1,9 @@
 package cn.scvtc.campus.guide
 
 import android.graphics.Paint
+import cn.scvtc.campus.motion.CoursePressFeedbackMotion
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -30,23 +32,27 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.*
 
 @Immutable
 internal data class GuideSceneLook(val corner: Float = 3f, val opacity: Float = .9f,
     val highlight: Float = .35f, val pressAmplitude: Float = .03f,
-    val start: String = "08:30", val end: String = "09:15")
+    val start: String = "08:30", val end: String = "09:15") {
+    val startHour = start.substringBefore(':').toIntOrNull()?.coerceIn(0,23) ?: 8
+    val startMinute = start.substringAfter(':',"30").toIntOrNull()?.coerceIn(0,59) ?: 30
+    val endHour = end.substringBefore(':').toIntOrNull()?.coerceIn(0,23) ?: 9
+    val endMinute = end.substringAfter(':',"15").toIntOrNull()?.coerceIn(0,59) ?: 15
+}
 
 internal data class GuideCoursePose(val rect: Rect, val sourceAlpha: Float,
     val contentAlpha: Float, val corner: Float)
@@ -61,41 +67,60 @@ internal fun sceneCaption(page: Int, variant: Int, warm: Boolean): String = when
     else -> listOf("外观、按压与高光", "桌面课表小组件", "校园服务与 AI")
 }[variant.coerceIn(0, 2)]
 
-private fun sceneDuration(page: Int, variant: Int) = if (page == 1 && variant == 1) 4100 else 6800
+private val GuideCameraEase = CubicBezierEasing(.4f,0f,.2f,1f)
+private val GuideFingerXEase = CubicBezierEasing(.15f,.7f,.3f,1f)
+private val GuideFingerYEase = CubicBezierEasing(.45f,0f,.25f,1f)
 
 /** Each feature owns three separate scenes. Only its settled, visible scene has a frame clock. */
 @Composable
 internal fun GuideScenePlayer(page: Int, warm: Boolean, dark: Boolean, active: Boolean,
     reduceMotion: Boolean, modifier: Modifier = Modifier, look: GuideSceneLook? = null,
     onStep: (Int) -> Unit) {
-    val pager = rememberPagerState { 3 }
+    // Matching end pages let the loop continue forward without a two-page reverse jump.
+    val pager = rememberPagerState(initialPage = 1) { 5 }
     val scope = rememberCoroutineScope()
     val callback by rememberUpdatedState(onStep)
     val currentLook = look ?: currentGuideSceneLook()
-    LaunchedEffect(pager.settledPage) { callback(pager.settledPage) }
-    Column(modifier.fillMaxWidth()) {
-        HorizontalPager(pager, Modifier.fillMaxWidth().height(300.dp), beyondViewportPageCount = 0) { variant ->
+    val (visible, bounds) = rememberGuidePreviewVisibility()
+    var replay by remember { mutableIntStateOf(0) }
+    val selectedVariant = (pager.settledPage + 2) % 3
+    LaunchedEffect(pager.settledPage) {
+        if (!pager.isScrollInProgress) when (pager.settledPage) {
+            0 -> pager.scrollToPage(3)
+            4 -> pager.scrollToPage(1)
+            else -> callback(selectedVariant)
+        }
+    }
+    Column(modifier.fillMaxWidth().onGloballyPositioned(bounds)) {
+        HorizontalPager(pager, Modifier.fillMaxWidth().height(300.dp).semantics {
+            collectionInfo = CollectionInfo(1,3)
+        }, beyondViewportPageCount = 0) { slot ->
+            val variant = (slot + 2) % 3
             SceneActor(page, variant, warm, dark,
-                active && !pager.isScrollInProgress && pager.settledPage == variant,
-                reduceMotion, currentLook) {
+                active && visible && slot in 1..3 && !pager.isScrollInProgress && pager.settledPage == slot,
+                reduceMotion, currentLook, replay) {
                 scope.launch {
-                    if (!active || pager.isScrollInProgress || pager.settledPage != variant) return@launch
-                    if (variant == 2) pager.scrollToPage(0) else pager.animateScrollToPage(variant + 1)
+                    if (!active || !visible || pager.isScrollInProgress || pager.settledPage != slot) return@launch
+                    pager.animateScrollToPage(slot + 1, animationSpec = tween(220, easing = GuideCameraEase))
                 }
             }
         }
-        Text(sceneCaption(page, pager.settledPage, warm), fontSize = 12.sp,
+        Text(sceneCaption(page, selectedVariant, warm), fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 5.dp))
         Row(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             repeat(3) { index ->
                 Box(Modifier.size(44.dp).clickable(role = Role.Tab, onClick = {
-                    scope.launch { if (reduceMotion) pager.scrollToPage(index) else pager.animateScrollToPage(index) }
-                }).semantics { contentDescription = sceneCaption(page, index, warm); selected = pager.settledPage == index },
+                    scope.launch {
+                        if (!pager.isScrollInProgress && selectedVariant == index) replay++
+                        else if (reduceMotion) pager.scrollToPage(index + 1)
+                        else pager.animateScrollToPage(index + 1, animationSpec = tween(220, easing = GuideCameraEase))
+                    }
+                }).semantics { contentDescription = sceneCaption(page, index, warm); selected = selectedVariant == index },
                     contentAlignment = Alignment.Center) {
                     Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.onSurface.copy(
-                        alpha = if (pager.settledPage == index) .75f else .18f), CircleShape))
+                        alpha = if (selectedVariant == index) .75f else .18f), CircleShape))
                 }
             }
         }
@@ -104,27 +129,20 @@ internal fun GuideScenePlayer(page: Int, warm: Boolean, dark: Boolean, active: B
 
 @Composable
 private fun SceneActor(page: Int, variant: Int, warm: Boolean, dark: Boolean, active: Boolean,
-    reduced: Boolean, look: GuideSceneLook, onDone: () -> Unit) {
-    val clock = remember(page, variant) { Animatable(if (reduced) 1700f else 0f) }
+    reduced: Boolean, look: GuideSceneLook, replay: Int, onDone: () -> Unit) {
+    val clock = remember(page, variant) { Animatable(if (reduced) guideReducedSceneElapsed(page,variant,warm) else 0f) }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
     } }
-    val life = LocalLifecycleOwner.current.lifecycle
-    var resumed by remember(life) { mutableStateOf(life.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
-    DisposableEffect(life) {
-        val observer = LifecycleEventObserver { _, _ -> resumed = life.currentState.isAtLeast(Lifecycle.State.RESUMED) }
-        life.addObserver(observer); onDispose { life.removeObserver(observer) }
-    }
     val focused = LocalWindowInfo.current.isWindowFocused
     val latestLook by rememberUpdatedState(look)
     val done by rememberUpdatedState(onDone)
-    LaunchedEffect(active, resumed, focused, reduced) {
-        if (reduced) clock.snapTo(1700f)
-        else if (active && resumed && focused) {
+    LaunchedEffect(active, focused, reduced, replay) {
+        if (reduced) clock.snapTo(guideReducedSceneElapsed(page,variant,warm))
+        else if (active && focused) {
             clock.snapTo(0f)
-            val duration = sceneDuration(page, variant)
+            val duration = guideSceneDurationMillis(page, variant, warm)
             clock.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
-            delay(250)
             done()
         }
     }
@@ -152,7 +170,7 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
     private val tile = Color(if (dark) 0xFF383E48 else 0xFFE4E8EF)
     private val panel = Color(if (dark) 0xFF353C47 else 0xFFF9FAFC)
     private val ink = Color(if (dark) 0xFFDDE3EB else 0xFF48556A)
-    private val muted = Color(if (dark) 0xFF99A6B8 else 0xFF8995A6)
+    private val muted = Color(if (dark) 0xFF99A6B8 else 0xFF5C687A)
     private val blue = Color(0xFF3281FF)
     private var fingerX = 52f; private var fingerY = 139f
     private var arrival = 350f; private var travel = 370f; private var lift = 820f
@@ -172,6 +190,10 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
         drawLine(stroke.copy(alpha = a), Offset(x,y), Offset(endX,endY), .35f)
     }
     private fun press(t: Float, a: Float, b: Float, c: Float, d: Float) = ease(a,b,t)*(1-ease(c,d,t))
+    private fun cardPress(t: Float, down: Float, up: Float): Float {
+        val reached=demoSpring(min(t,up)-down,CoursePressFeedbackMotion.Damping,CoursePressFeedbackMotion.Stiffness)
+        return (reached*(1-demoSpring(t-up,CoursePressFeedbackMotion.Damping,CoursePressFeedbackMotion.Stiffness))).coerceIn(0f,1f)
+    }
     private fun shine(x: Float,y: Float,w: Float,h: Float,r: Float,p: Float) = with(s) {
         if (p <= .001f) return@with
         val amount = p.coerceIn(0f,1f)
@@ -185,20 +207,25 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
     }
 
     fun draw(page: Int, variant: Int, time: Float, reduced: Boolean) = with(s) {
-        val t = if (page == 1 && variant == 1) time + 3000 else time
-        val duration = sceneDuration(page,variant).toFloat()
-        val focus = if (reduced) 1f else ease(0f,560f,time)*(1-ease(duration-950,duration-350,time))
-        val detailFocus = ease(820f,1250f,time)*(1-ease(2480f,2900f,time))
+        val t = guideSceneSourceTime(page,variant,time)
+        val duration = guideSceneDurationMillis(page,variant,g).toFloat()
+        val focus = if (reduced) 1f else GuideCameraEase.transform((time/380f).coerceIn(0f,1f))*
+            (1-GuideCameraEase.transform(((time-duration+420f)/360f).coerceIn(0f,1f)))
+        val detailFocus = ease(820f,1250f,t)*(1-ease(2480f,2900f,t))
         val targetY = if (page == 1) {
             if(variant == 0) { if(g)128f-16f*detailFocus else 63f+80f*detailFocus }
             else if(variant == 1) { if(g)106f else 94f }
-            else 112f-58f*ease(1750f,2250f,time)
+            else 112f-58f*ease(1750f,2250f,t)
         } else if (page == 2) {
-            if (g && variant == 1) 112f-66f*ease(3450f,3820f,time)*(1-ease(4380f,4800f,time)) else 112f
+            if (g && variant == 1) 112f-66f*ease(3450f,3820f,t)*(1-ease(4380f,4800f,t)) else 112f
         } else 125f
-        val k = .88f + ((if(page == 2)1.8f else if(page == 1)1.68f else 1.54f)-.88f)*focus
-        val scale = min(size.width/128f,size.height/230f)*k
-        val origin = Offset(size.width/2-50*scale,size.height/2-(108+(targetY-108)*focus)*scale)
+        val base = min(size.width/128f,size.height/230f)
+        val wideScale = base*.88f
+        val nearScale = base*(if(page==2)1.8f else if(page==1)1.68f else 1.54f)
+        val scale = wideScale+(nearScale-wideScale)*focus
+        val wideOrigin = Offset(size.width/2-50*wideScale,size.height/2-108*wideScale)
+        val nearOrigin = Offset(size.width/2-50*nearScale,size.height/2-targetY*nearScale)
+        val origin = wideOrigin+(nearOrigin-wideOrigin)*focus
         pressure = press(t,720f,810f,820f,1010f)
         withTransform({ translate(origin.x,origin.y); scale(scale,scale,Offset.Zero) }) {
             box(0f,0f,100f,216f,12f,phone);edge(0f,0f,100f,216f,12f,.55f)
@@ -214,13 +241,14 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
             }
         }
         if (!reduced) {
-            val a = ease(arrival,arrival+travel,t)
-            val shown = ease(arrival,arrival+100,t)*(1-ease(lift,lift+200,t))
-            val at = origin + Offset(fingerX+14*(1-a),fingerY-13*(1-a))*scale
-            val r = 5.dp.toPx()
-            if(shown>.001f){drawCircle(blue.copy(alpha=.16f*shown*pressure.coerceIn(0f,1f)),r*2.4f,at)
+            val a = ((t-arrival)/travel).coerceIn(0f,1f)
+            val ax = GuideFingerXEase.transform(a); val ay = GuideFingerYEase.transform(a)
+            val shown = ease(arrival,arrival+100,t)*(1-ease(lift,lift+300,t))
+            val at = origin + Offset(fingerX+14*(1-ax),fingerY-13*(1-ay))*scale
+            val r = 6.dp.toPx()
+            if(shown>.001f){drawCircle(blue.copy(alpha=.2f*shown*pressure.coerceIn(0f,1f)),r*(1+.95f*pressure.coerceIn(0f,1f)),at)
                 drawCircle(blue.copy(alpha=shown),r*(1-.12f*pressure.coerceIn(0f,1f)),at)}
-            val ring=ease(lift,lift+450,t)
+            val ring=ease(lift,lift+620,t)
             if(ring>0 && ring<1)drawCircle(blue.copy(alpha=.45f*(1-ring)),r*(1.3f+2.3f*ring),
                 origin+Offset(fingerX,fingerY)*scale,style=Stroke(1.15.dp.toPx()))
         }
@@ -246,8 +274,8 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
     }
     private fun grid(week: Int = 8) {
         scheduleHeader(week)
-        val starts=listOf("08:30","09:25","10:30","11:25","14:00","14:55","15:50","16:45","19:20","20:15")
-        val ends=listOf("09:15","10:10","11:15","12:10","14:45","15:40","16:35","17:30","20:05","21:00")
+        val starts=GuidePeriodStarts
+        val ends=GuidePeriodEnds
         if(!g)edge(5f,46f,90f,145f,7f,.45f)
         if(g) {
             val ys=listOf(40f,56f,80f,96f,112f,128f,155f,172f)
@@ -268,20 +296,31 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
         }
     }
     private fun course(variant: Int,t: Float){grid()
-        val long=press(t,3320f,3430f,3830f,4010f);val p=pressure+long
+        val long=cardPress(t,3320f,3830f);val p=if(variant==1)long else cardPress(t,720f,820f)
         val shrink=1-look.pressAmplitude.coerceIn(0f,.08f)*p.coerceIn(0f,1f)
         val source=courseRect;val cx=source.center.x;val cy=source.center.y
+        val radius=look.corner.coerceIn(.5f,min(source.width,source.height)*.5f)
+        val opening=t<2480f
+        val raw=if(opening)((t-820f)/guideCourseOpenMillis()).coerceIn(0f,1f) else 1-((t-2480f)/guideCourseCloseMillis()).coerceIn(0f,1f)
+        val morphPose=if(g && variant==0 && t>=820f && raw>0f)guideCoursePose(raw,!opening) else null
+        val homeAlpha=if(morphPose==null)1f else 0f
         fingerX=cx;fingerY=cy
         with(s){withTransform({translate(cx,cy);scale(shrink,shrink,Offset.Zero);translate(-cx,-cy)}){
-            box(source.left,source.top,source.width,source.height,look.corner.coerceAtMost(3f),tile,look.opacity*(if(g)1f else .55f))
-            if(!g){edge(source.left,source.top,source.width,source.height,3f);box(source.left+.4f,source.top+3,.7f,source.height-6,.3f,stroke,.65f)}
-            text(if(g)"高等" else "数据",source.left+1,source.top+5,3.4f);text(if(g)"数学" else "结构",source.left+1,source.top+9,3.4f)
-            text(if(g)"教学楼" else "示例",source.left+1,source.top+15,2.7f,muted);text(if(g)"A203" else "教师",source.left+1,source.top+19,2.7f,muted);text(if(g)"示例教师" else "A203",source.left+1,source.top+25,2.7f,muted);shine(source.left,source.top,source.width,source.height,3f,p)
+            box(source.left,source.top,source.width,source.height,radius,tile,look.opacity*(if(g)1f else .55f)*homeAlpha)
+            if(!g){edge(source.left,source.top,source.width,source.height,radius);box(source.left+.4f,source.top+3,.7f,source.height-6,.3f,stroke,.65f)}
+            text(if(g)"高等" else "数据",source.left+1,source.top+5,3.4f,ink,homeAlpha);text(if(g)"数学" else "结构",source.left+1,source.top+9,3.4f,ink,homeAlpha)
+            text(if(g)"教学楼" else "示例",source.left+1,source.top+15,2.7f,muted,homeAlpha);text(if(g)"A203" else "教师",source.left+1,source.top+19,2.7f,muted,homeAlpha);text(if(g)"示例教师" else "A203",source.left+1,source.top+25,2.7f,muted,homeAlpha);shine(source.left,source.top,source.width,source.height,radius,p*homeAlpha)
         }}
-        if(variant==0){val opening=t<2480;val raw=if(opening)((t-820)/guideCourseOpenMillis()).coerceIn(0f,1f) else 1-((t-2480)/guideCourseCloseMillis()).coerceIn(0f,1f)
+        if(variant==0){
             if(t>=820 && raw>0){box(1f,18f,98f,187f,3f,Color.Black,.15f*raw)
-                if(g){val pose=guideCoursePose(raw,!opening);val r=pose.rect;box(r.left,r.top,r.width,r.height,pose.corner,tile);edge(r.left,r.top,r.width,r.height,pose.corner)
+                if(g){val pose=morphPose?:guideCoursePose(raw,!opening);val r=pose.rect;box(r.left,r.top,r.width,r.height,pose.corner,tile);edge(r.left,r.top,r.width,r.height,pose.corner)
                     with(s){clipRect(r.left,r.top,r.right,r.bottom){
+                        if(pose.sourceAlpha>.001f){val k=min(r.width/source.width,r.height/source.height)
+                            withTransform({translate(r.left,r.top);scale(k,k,Offset.Zero)}){
+                                text("高等",1f,5f,3.4f,ink,pose.sourceAlpha);text("数学",1f,9f,3.4f,ink,pose.sourceAlpha)
+                                text("教学楼",1f,15f,2.7f,muted,pose.sourceAlpha);text("A203",1f,19f,2.7f,muted,pose.sourceAlpha);text("示例教师",1f,25f,2.7f,muted,pose.sourceAlpha)
+                            }
+                        }
                         val a=pose.contentAlpha;val x=r.left;val y=r.top
                         text("第 8 周 · 周一",x+7,y+10,3.8f,muted,a);text("关闭",x+r.width-16,y+10,3.8f,ink,a);text("高等数学",x+7,y+23,7f,ink,a)
                         text("上课时间",x+7,y+36,3.7f,muted,a);text("15:50–17:30",x+7,y+45,5.5f,ink,a);text("上课地点",x+7,y+58,3.7f,muted,a);text("教学楼 A203",x+7,y+67,5.4f,ink,a)
@@ -297,7 +336,7 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
             }
             finger(if(t>=2100){if(g)86f else 89f}else cx,if(t>=2100){if(g)68f else 120f}else cy,
                 if(t>=2100)2140f else 350f,if(t>=2100)260f else 370f,if(t>=2100)2480f else 820f)
-            if(t>=2100)pressure=press(t,2400f,2480f,2480f,2660f)
+            pressure=if(t>=2100)cardPress(t,2400f,2480f) else p
         }else{finger(cx,cy,3000f,320f,3830f);pressure=long
             val menu=guideMenuProgress(t-3830)*(1-ease(5400f,5580f,t))
             if(menu>.001f){val x=if(g)12f else 9f;val y=if(g)67f else 88f;val w=if(g)47f else 82f;val h=if(g)43f else 48f
@@ -337,24 +376,44 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
             else -> {finger(78f,12f,3950f,230f,4300f);pressure=press(t,4200f,4300f,4350f,4500f)}
         }
     }
-    private fun bell(t: Float){if(g){gnomonBell(t);return};text("节次时间",9f,35f,4.2f,muted)
-        listOf(look.start+"–"+look.end,"09:25–10:10","10:30–11:15","11:25–12:10").forEachIndexed{i,v->val y=49f+i*24;box(7f,y,86f,22f,5f,tile,.6f);text("第 ${i+1} 节",12f,y+13,4.3f);box(49f,y+4,38f,14f,7f,panel);text(v,52f,y+13,3.7f)}
+    private fun bell(t: Float) {
+        if(g){gnomonBell(t);return}
+        fun digits(value:Int)=value.toString().padStart(2,'0')
+        val sh=look.startHour;val sm=(look.startMinute/5f).roundToInt().coerceIn(0,11)*5
+        val eh=look.endHour;val em=(look.endMinute/5f).roundToInt().coerceIn(0,11)*5
+        val valid=eh*60+em>sh*60+sm
+        val step=if(sm<55 && eh*60+em>sh*60+sm+5)5 else if(sm>0)-5 else 0
+        val selected=digits(sh)+":"+digits(sm+step)
+        val result=if(t>=3550f && valid)selected+"–"+digits(eh)+":"+digits(em) else look.start+"–"+look.end
+        text("节次时间",9f,35f,4.2f,muted)
+        listOf(result,"09:25–10:10","10:30–11:15","11:25–12:10").forEachIndexed{i,value->
+            val y=49f+i*24;box(7f,y,86f,22f,5f,tile,.6f);text("第 "+(i+1)+" 节",12f,y+13,4.3f)
+            box(49f,y+4,38f,14f,7f,panel);text(value,52f,y+13,3.7f)}
         finger(69f,60f);shine(49f,53f,38f,14f,7f,pressure)
-        val show=guideMenuProgress(t-820)*(1-ease(3300f,3550f,t))
-        if(show>.001f){box(1f,20f,98f,186f,3f,Color.Black,.13f*show.coerceIn(0f,1f));box(6f,79f,88f,88f,9f,panel,show);edge(6f,79f,88f,88f,9f)
-            text("第 1 节",13f,91f,7f);text("开始",28f,103f,4f,muted);text("结束",67f,103f,4f,muted);box(12f,116f,35f,12f,4f);box(52f,116f,35f,12f,4f)
-            val offset=11*ease(1850f,2240f,t);text("08",20f,124f,5.9f);text("07",20f,113f,4.5f,muted);text("09",20f,135f,4.5f,muted)
-            with(s){clipRect(31f,106f,46f,138f){text("25",36f,113-offset,4.5f,muted);text("30",36f,124-offset,5.9f);text("35",36f,135-offset,5.9f);text("40",36f,146-offset,4.5f,muted)}}
-            text("09",59f,124f,5.9f);text("15",75f,124f,5.9f);text("10",75f,113f,4.5f,muted);text("20",75f,135f,4.5f,muted);box(12f,146f,35f,13f,7f);box(52f,146f,35f,13f,7f,stroke,.4f);text("取消",24f,154f,4.2f);text("保存",64f,154f,4.2f)
+        val show=guideMenuProgress(t-820f)*(if(valid)1-ease(3300f,3550f,t) else 1f)
+        if(show>.001f) {
+            box(1f,20f,98f,186f,3f,Color.Black,.13f*show.coerceIn(0f,1f));box(6f,79f,88f,88f,9f,panel,show);edge(6f,79f,88f,88f,9f)
+            text("第 1 节",13f,91f,7f);text("开始",28f,103f,4f,muted);text("结束",67f,103f,4f,muted)
+            box(12f,116f,35f,12f,4f);box(52f,116f,35f,12f,4f)
+            text(digits(sh),18f,124f,5.9f);if(sh>0)text(digits(sh-1),18f,113f,4.5f,muted);if(sh<23)text(digits(sh+1),18f,135f,4.5f,muted)
+            val shift=11f*(step/5f)*ease(1850f,2240f,t)
+            with(s){clipRect(31f,106f,47f,138f){for(i in -1..2) {
+                val value=sm+i*5;val y=124f+i*11f-shift
+                if(value in 0..55){val weight=(1-abs(y-124f)/11f).coerceIn(0f,1f)
+                    text(digits(value),35f,y,4.5f+1.4f*weight,if(weight>.5f)ink else muted)}
+            }}}
+            text(digits(eh),57f,124f,5.9f);if(eh>0)text(digits(eh-1),57f,113f,4.5f,muted);if(eh<23)text(digits(eh+1),57f,135f,4.5f,muted)
+            text(digits(em),75f,124f,5.9f);if(em>0)text(digits(em-5),75f,113f,4.5f,muted);if(em<55)text(digits(em+5),75f,135f,4.5f,muted)
+            if(!valid)text("结束时间须晚于开始",12f,143f,3.5f,Color(0xFFE5574B))
+            box(12f,146f,35f,13f,7f);box(52f,146f,35f,13f,7f,stroke,if(valid).4f else .15f)
+            text("取消",24f,154f,4.2f);text("保存",64f,154f,4.2f,if(valid)ink else muted)
         }
-        if(t in 1450f..2680f){finger(40f,124-11*ease(1850f,2240f,t),1500f,300f,2300f);pressure=press(t,1780f,1850f,2300f,2470f)}
-        if(t>=2750){finger(70f,152f,2770f,300f,3300f);pressure=press(t,3100f,3200f,3300f,3470f);shine(52f,146f,35f,13f,7f,pressure)}
+        if(t in 1450f..2680f){finger(40f,124f-11f*(step/5f)*ease(1850f,2240f,t),1500f,300f,2300f);pressure=press(t,1780f,1850f,2300f,2470f)}
+        if(t>=2750f && valid){finger(70f,152f,2770f,300f,3300f);pressure=press(t,3100f,3200f,3300f,3470f);shine(52f,146f,35f,13f,7f,pressure)}
     }
     private fun gnomonBell(t: Float) {
-        val hour=look.start.substringBefore(':').toIntOrNull()?.coerceIn(0,23)?:8
-        val minute=look.start.substringAfter(':',"30").toIntOrNull()?.coerceIn(0,59)?:30
-        val endHour=look.end.substringBefore(':').toIntOrNull()?.coerceIn(0,23)?:9
-        val endMinute=look.end.substringAfter(':',"15").toIntOrNull()?.coerceIn(0,59)?:15
+        val hour=look.startHour;val minute=look.startMinute
+        val endHour=look.endHour;val endMinute=look.endMinute
         val step=if(minute<59 && endHour*60+endMinute>hour*60+minute+1)1 else if(minute>0)-1 else 0
         fun digits(value:Int)=value.toString().padStart(2,'0')
         val changed=digits(hour)+":"+digits(minute+step)
@@ -379,7 +438,8 @@ private class ScenePainter(private val s: DrawScope, private val paint: Paint,
             text(digits((hour+23)%24)+"时",25f,113f,4.5f,muted);text(digits(hour)+"时",24f,124f,5.9f);text(digits((hour+1)%24)+"时",25f,135f,4.5f,muted)
             val shift=11f*step*ease(1850f,2240f,t)
             with(s){clipRect(57f,103f,87f,141f){for(i in -2..2) {
-                val value=minute+i;if(value in 0..59)text(digits(value)+"分",64f,124f+i*11f-shift,if(value==minute+step)5.9f else 4.5f,if(value==minute+step)ink else muted)
+                val value=minute+i;val y=124f+i*11f-shift;val weight=(1-abs(y-124f)/11f).coerceIn(0f,1f)
+                if(value in 0..59)text(digits(value)+"分",64f,y,4.5f+1.4f*weight,if(weight>.5f)ink else muted)
             }}}
             box(12f,146f,35f,13f,7f);box(52f,146f,35f,13f,7f,stroke,.4f);text("取消",24f,154f,4.2f);text("确定",64f,154f,4.2f)
         }
