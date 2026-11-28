@@ -90,22 +90,27 @@ float noise(float2 p) {
 half4 main(float2 xy) {
     float2 uv=xy/max(extent,float2(1));
     float2 aspect=float2(extent.x/max(extent.y,1.0),1.0);
-    float2 p=uv*float2(1.8,2.2)+float2(time*.065,-time*.045);
-    float n=noise(p)+.28*noise(p*2.1+float2(4.1,time*.07));
-    float bright=noise(uv*2.5+float2(-time*.04,time*.05));
-    float3 low=mix(float3(.04,.22,.26),float3(.08,.20,.52),gnomon);
-    float3 mid=mix(float3(.16,.62,.54),float3(.28,.51,.88),gnomon);
-    float3 high=mix(float3(.60,.69,.88),float3(.67,.64,.88),gnomon);
+    float2 p=uv*float2(1.7,2.1)+float2(time*.055,-time*.038);
+    float n=noise(p)+.30*noise(p*2.05+float2(4.1,time*.065));
+    float bright=noise(uv*2.3+float2(-time*.035,time*.045));
+    float3 low=mix(float3(.04,.16,.24),float3(.04,.10,.30),gnomon);
+    float3 mid=mix(float3(.14,.52,.48),float3(.18,.44,.88),gnomon);
+    float3 high=mix(float3(.54,.68,.84),float3(.64,.68,.96),gnomon);
     float3 field=mix(low,mid,smoothstep(.12,.72,n));
-    field=mix(field,high,smoothstep(.62,1.18,n));
-    field=1.0-(1.0-field)*(1.0-bright*.30);
+    field=mix(field,high,smoothstep(.58,1.15,n));
+    field=1.0-(1.0-field)*(1.0-bright*.28);
     float d=length((uv-float2(.5,originY))*aspect);
-    float a=clamp(time*.9,0.0,1.0); a=a/(1.4-a*.4);
-    float front=1.0-smoothstep(.04,.28,abs(d-a));
-    float3 spectral=.55+.45*cos(float3(0,.9,1.8)+(d-a)*11.0);
-    field=1.0-(1.0-field)*(1.0-spectral*front*(1.0-smoothstep(.85,1.3,time))*.7);
-    float radius=clamp(time*.9-.25,0.0,1.0); radius=1.0-(1.0-radius)*(1.0-radius);
-    float reveal=1.0-smoothstep(radius-.19,radius+.19,d);
-    return half4(half3(field*reveal),1);
+    float halo=exp(-d*2.75)*.26;
+    field+=mix(float3(.18,.45,.48),float3(.26,.48,.96),gnomon)*halo;
+    float vignette=smoothstep(1.35,.22,length((uv-float2(.5,.48))*aspect));
+    field*=mix(.58,1.0,vignette);
+    float a=clamp(time*1.35,0.0,1.0); a=a/(1.35-a*.35);
+    float front=1.0-smoothstep(.05,.30,abs(d-a));
+    float3 spectral=.55+.45*cos(float3(.1,.8,1.7)+(d-a)*9.5);
+    field=1.0-(1.0-field)*(1.0-spectral*front*(1.0-smoothstep(.70,1.15,time))*.55);
+    float radius=clamp(time*1.35-.15,0.0,1.0); radius=1.0-(1.0-radius)*(1.0-radius);
+    float reveal=1.0-smoothstep(radius-.24,radius+.24,d);
+    float3 baseGlow=mix(float3(.03,.06,.12),float3(.04,.07,.16),gnomon);
+    return half4(half3(mix(baseGlow,field,reveal)),1);
 }
 """

@@ -2,7 +2,6 @@ package com.xiaomanjun.sleepdownschedule.feature.update
 
 import com.xiaomanjun.sleepdownschedule.*
 
-import com.xiaomanjun.sleepdownschedule.core.identity.AppDistribution
 import com.xiaomanjun.sleepdownschedule.core.identity.applyAppNotificationIcon
 
 import android.app.Notification
@@ -26,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,7 +58,15 @@ private const val UpdatePreferences = "app_update_state"
 private const val LastSuccessfulCheckKey = "last_successful_check_ms"
 private const val LastCheckAttemptKey = "last_check_attempt_ms"
 private const val LatestTagKey = "latest_tag"
-private const val IncludeBetaKey = "include_beta"
+private const val LatestNameKey = "latest_name"
+private const val LatestNotesKey = "latest_notes"
+private const val LatestApkNameKey = "latest_apk_name"
+private const val LatestApkUrlKey = "latest_apk_url"
+private const val LatestReleaseUrlKey = "latest_release_url"
+private const val LatestPrereleaseKey = "latest_prerelease"
+private const val LatestMandatoryKey = "latest_mandatory"
+private const val LatestMinSupportedVersionKey = "latest_min_supported_version"
+private const val CourseComponentTagPrefix = "course-component-"
 
 data class GiteeReleaseInfo(
     val name: String,
@@ -67,8 +76,39 @@ data class GiteeReleaseInfo(
     val apkUrl: String?,
     val releaseUrl: String,
     val prerelease: Boolean,
-    val packageKind: DownloadPackageKind = DownloadPackageKind.AppUpdate
+    val packageKind: DownloadPackageKind = DownloadPackageKind.AppUpdate,
+    val mandatory: Boolean = false,
+    val minSupportedVersion: String? = null
 )
+
+internal data class ReleaseMandatoryMetadata(
+    val mandatory: Boolean,
+    val minSupportedVersion: String?,
+    val cleanNotes: String
+)
+
+private val ForceUpdateCommentRegex = Regex("""<!--\s*force[-_ ]?update\s*-->""", RegexOption.IGNORE_CASE)
+private val MinSupportedVersionCommentRegex = Regex("""<!--\s*min[-_ ]?version\s*:\s*([^\s>]+)\s*-->""", RegexOption.IGNORE_CASE)
+
+internal fun parseReleaseMandatoryMetadata(
+    rawNotes: String,
+    explicitMandatory: Boolean? = null,
+    explicitMinVersion: String? = null
+): ReleaseMandatoryMetadata {
+    val hasTagMarker = ForceUpdateCommentRegex.containsMatchIn(rawNotes) ||
+        rawNotes.contains("[强制更新]")
+    val minFromNotes = MinSupportedVersionCommentRegex.find(rawNotes)?.groupValues?.getOrNull(1)?.trim()
+    val clean = rawNotes
+        .replace(ForceUpdateCommentRegex, "")
+        .replace(MinSupportedVersionCommentRegex, "")
+        .replace("[强制更新]", "")
+        .trim()
+    return ReleaseMandatoryMetadata(
+        mandatory = explicitMandatory ?: hasTagMarker,
+        minSupportedVersion = explicitMinVersion?.trim()?.ifBlank { null } ?: minFromNotes?.ifBlank { null },
+        cleanNotes = clean
+    )
+}
 
 enum class DownloadPackageKind {
     AppUpdate,
@@ -81,9 +121,10 @@ sealed interface GiteeUpdateCheckResult {
 }
 
 sealed interface UpdateDownloadState {
+    val releaseTag: String? get() = null
     data object Idle : UpdateDownloadState
     data class Downloading(
-        val releaseTag: String,
+        override val releaseTag: String,
         val releaseName: String,
         val downloadedBytes: Long,
         val totalBytes: Long
@@ -92,46 +133,83 @@ sealed interface UpdateDownloadState {
             get() = totalBytes.takeIf { it > 0L }
                 ?.let { ((downloadedBytes * 100L) / it).toInt().coerceIn(0, 100) }
     }
-    data class Completed(val releaseTag: String, val apk: File) : UpdateDownloadState
-    data class Failed(val releaseTag: String, val message: String) : UpdateDownloadState
+    data class Completed(override val releaseTag: String, val apk: File) : UpdateDownloadState
+    data class Failed(override val releaseTag: String, val message: String) : UpdateDownloadState
 }
 
 object GiteeAppUpdater {
+    private val mutableConfirmedOnlineTag = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    internal val confirmedOnlineTag = mutableConfirmedOnlineTag.asStateFlow()
     private val checkMutex = Mutex()
+    private var restoredCachedStatus = false
+    private val _dismissedOptionalTag = MutableStateFlow<String?>(null)
+    internal val dismissedOptionalTag = _dismissedOptionalTag.asStateFlow()
+    private var autoInstallAttemptedTag: String? = null
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val _updateAvailable = MutableStateFlow(false)
     val updateAvailable: StateFlow<Boolean> = _updateAvailable.asStateFlow()
+    private val _showUpdateBadge = MutableStateFlow(true)
+    internal val showUpdateBadge = _showUpdateBadge.asStateFlow()
+    private val _latestRelease = MutableStateFlow<GiteeReleaseInfo?>(null)
+    val latestRelease: StateFlow<GiteeReleaseInfo?> = _latestRelease.asStateFlow()
     private val _downloadState = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
     val downloadState: StateFlow<UpdateDownloadState> = _downloadState.asStateFlow()
 
-    fun includesBeta(context: Context): Boolean = preferences(context).getBoolean(IncludeBetaKey, false)
-    fun remindersEnabled(context: Context): Boolean = preferences(context).getBoolean("reminders", true)
-    fun setRemindersEnabled(context: Context, enabled: Boolean) { preferences(context).edit { putBoolean("reminders", enabled) } }
-
-    fun setIncludesBeta(context: Context, enabled: Boolean) {
-        preferences(context).edit {
-            putBoolean(IncludeBetaKey, enabled)
-            remove(LastSuccessfulCheckKey)
-            remove(LastCheckAttemptKey)
-            remove(LatestTagKey)
-        }
-        _updateAvailable.value = false
+    fun setRemindersEnabled(context: Context, enabled: Boolean) {
+        preferences(context).edit { putBoolean("reminders", enabled) }
+        _showUpdateBadge.value = enabled
     }
 
-    fun restoreCachedStatus(context: Context, currentVersionName: String) {
-        if (!AppDistribution.supportsSelfUpdate) {
-            _updateAvailable.value = false
-            return
-        }
-        val latestTag = preferences(context).getString(LatestTagKey, null)
-        _updateAvailable.value = latestTag?.let {
-            val version = ParsedVersion.parse(it)
-            !version.isExperimental && (includesBeta(context) || !version.isPrerelease) && isVersionNewer(it, currentVersionName)
-        } == true
+    internal fun dismissOptionalPrompt(tag: String) {
+        _dismissedOptionalTag.value = tag
     }
 
-    fun shouldRunAutomaticCheck(context: Context, now: Long = System.currentTimeMillis()): Boolean =
-        AppDistribution.supportsSelfUpdate && automaticCheckDue(now,
+    internal fun claimAutoInstall(tag: String): Boolean {
+        if (autoInstallAttemptedTag == tag) return false
+        autoInstallAttemptedTag = tag
+        return true
+    }
+
+    internal fun isMandatoryUpdate(release: GiteeReleaseInfo, currentVersionName: String): Boolean {
+        if (!isVersionNewer(release.tagName, currentVersionName)) return false
+        if (release.mandatory) return true
+        val minSupported = release.minSupportedVersion?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        return isVersionNewer(minSupported, currentVersionName)
+    }
+
+    internal fun requiresOnlineUpdateLock(
+        release: GiteeReleaseInfo, currentVersion: String, onlineTag: String?, forceLatest: Boolean
+    ): Boolean = release.tagName == onlineTag && isVersionNewer(release.tagName, currentVersion) &&
+        (isMandatoryUpdate(release, currentVersion) || (forceLatest && !release.prerelease))
+
+    private fun restoreCachedStatus(context: Context, currentVersionName: String) {
+        val prefs = preferences(context)
+        _showUpdateBadge.value = prefs.getBoolean("reminders", true)
+        val latestTag = prefs.getString(LatestTagKey, null)
+        val hasNewer = latestTag != null && isVersionNewer(latestTag, currentVersionName)
+        _updateAvailable.value = hasNewer
+        if (hasNewer && latestTag != null) {
+            val cachedUrl = prefs.getString(LatestReleaseUrlKey, null)
+                ?.takeIf { it.isNotBlank() }
+                ?: "$GiteeRepositoryUrl/releases/tag/${Uri.encode(latestTag)}"
+            _latestRelease.value = GiteeReleaseInfo(
+                name = prefs.getString(LatestNameKey, null)?.takeIf { it.isNotBlank() } ?: latestTag,
+                tagName = latestTag,
+                notes = prefs.getString(LatestNotesKey, null).orEmpty(),
+                apkName = prefs.getString(LatestApkNameKey, null)?.takeIf { it.isNotBlank() },
+                apkUrl = prefs.getString(LatestApkUrlKey, null)?.takeIf { it.isNotBlank() },
+                releaseUrl = cachedUrl,
+                prerelease = prefs.getBoolean(LatestPrereleaseKey, false),
+                mandatory = prefs.getBoolean(LatestMandatoryKey, false),
+                minSupportedVersion = prefs.getString(LatestMinSupportedVersionKey, null)?.takeIf { it.isNotBlank() }
+            )
+        } else {
+            _latestRelease.value = null
+        }
+    }
+
+    private fun shouldRunAutomaticCheck(context: Context, now: Long = System.currentTimeMillis()): Boolean =
+        automaticCheckDue(now,
             preferences(context).getLong(LastSuccessfulCheckKey, 0L),
             preferences(context).getLong(LastCheckAttemptKey, 0L))
 
@@ -141,36 +219,76 @@ object GiteeAppUpdater {
 
     fun lastSuccessfulCheck(context: Context): Long = preferences(context).getLong(LastSuccessfulCheckKey, 0L)
 
-    fun recordCheckResult(context: Context, result: GiteeUpdateCheckResult) {
+    private fun recordCheckResult(context: Context, result: GiteeUpdateCheckResult) {
         val release = when (result) {
             is GiteeUpdateCheckResult.UpdateAvailable -> result.release
             is GiteeUpdateCheckResult.UpToDate -> result.release
         }
+        val available = result is GiteeUpdateCheckResult.UpdateAvailable
         preferences(context).edit {
             putString(LatestTagKey, release.tagName)
             putLong(LastSuccessfulCheckKey, System.currentTimeMillis())
+            if (available) {
+                putString(LatestNameKey, release.name)
+                putString(LatestNotesKey, release.notes)
+                putString(LatestApkNameKey, release.apkName)
+                putString(LatestApkUrlKey, release.apkUrl)
+                putString(LatestReleaseUrlKey, release.releaseUrl)
+                putBoolean(LatestPrereleaseKey, release.prerelease)
+                putBoolean(LatestMandatoryKey, release.mandatory)
+                putString(LatestMinSupportedVersionKey, release.minSupportedVersion)
+            } else {
+                remove(LatestNameKey)
+                remove(LatestNotesKey)
+                remove(LatestApkNameKey)
+                remove(LatestApkUrlKey)
+                remove(LatestReleaseUrlKey)
+                remove(LatestPrereleaseKey)
+                remove(LatestMandatoryKey)
+                remove(LatestMinSupportedVersionKey)
+            }
         }
-        _updateAvailable.value = result is GiteeUpdateCheckResult.UpdateAvailable
+        _updateAvailable.value = available
+        _latestRelease.value = if (available) release else null
     }
 
     suspend fun checkForUpdate(context: Context, currentVersionName: String): Result<GiteeUpdateCheckResult> =
         withContext(Dispatchers.IO) {
             checkMutex.withLock {
+                checkReleaseFeed(context, currentVersionName, manual = true)
+            }
+        }
+
+    internal suspend fun checkAutomatically(context: Context, currentVersionName: String, online: Boolean) =
+        withContext(Dispatchers.IO) {
+            checkMutex.withLock {
+                if (!restoredCachedStatus) {
+                    restoreCachedStatus(context, currentVersionName)
+                    restoredCachedStatus = true
+                }
+                if (online && (mutableConfirmedOnlineTag.value == null || shouldRunAutomaticCheck(context))) {
+                    val lastAttempt = preferences(context).getLong(LastCheckAttemptKey, 0L)
+                    if (System.currentTimeMillis() - lastAttempt !in 0 until 60_000L) {
+                        checkReleaseFeed(context, currentVersionName, manual = false)
+                    }
+                }
+            }
+        }
+
+    private fun checkReleaseFeed(context: Context, currentVersionName: String, manual: Boolean): Result<GiteeUpdateCheckResult> =
+        runCatching {
             preferences(context).edit { putLong(LastCheckAttemptKey, System.currentTimeMillis()) }
-            runCatching {
-                check(AppDistribution.supportsSelfUpdate) {
-                    "当前应用商店发行版不支持应用内 APK 更新"
-                }
-                val releases = readReleaseObjects(context).map { it.toReleaseInfo() }
-                val release = selectRelease(releases, includesBeta(context))
-                    ?: error("当前更新渠道暂无可用版本")
-                if (isVersionNewer(release.tagName, currentVersionName)) {
-                    GiteeUpdateCheckResult.UpdateAvailable(release)
-                } else {
-                    GiteeUpdateCheckResult.UpToDate(release)
-                }
+            val release = selectPublishedRelease(readReleaseObjects(context), stableOnly = true)
+                ?: error("官方更新源暂无可用版本")
+            val result = if (isVersionNewer(release.tagName, currentVersionName)) {
+                if (manual && !isMandatoryUpdate(release, currentVersionName)) dismissOptionalPrompt(release.tagName)
+                GiteeUpdateCheckResult.UpdateAvailable(release)
+            } else {
+                GiteeUpdateCheckResult.UpToDate(release)
             }
-            }
+            mutableConfirmedOnlineTag.value = release.tagName
+            recordCheckResult(context, result)
+            result
         }
 
     suspend fun findReleaseAsset(
@@ -203,26 +321,17 @@ object GiteeAppUpdater {
             }
             val latest = selectLatestAssetRelease(candidates)
                 ?: error("暂未找到课程组件，请稍后重试")
-            latest.copy(tagName = "course-component-${latest.tagName}-${latest.apkUrl.hashCode()}")
+            latest.copy(tagName = "$CourseComponentTagPrefix${latest.tagName}-${latest.apkUrl.hashCode()}")
         }
     }
 
     internal fun selectLatestAssetRelease(releases: List<GiteeReleaseInfo>): GiteeReleaseInfo? =
-        releases.filter { !it.apkUrl.isNullOrBlank() }.maxWithOrNull { left, right ->
-            when {
-                isVersionNewer(left.tagName, right.tagName) -> 1
-                isVersionNewer(right.tagName, left.tagName) -> -1
-                else -> 0
-            }
-        }
+        selectRelease(releases.filter { !it.apkUrl.isNullOrBlank() })
 
     suspend fun downloadApk(context: Context, release: GiteeReleaseInfo): Result<File> {
-        if (!AppDistribution.supportsSelfUpdate) {
-            return Result.failure(IllegalStateException("当前应用商店发行版不支持应用内 APK 更新"))
-        }
         val downloadUrl = release.apkUrl
             ?: return Result.failure(IllegalStateException("这个 Release 没有附带 APK 安装包"))
-        startDownloadService(context, release, downloadUrl)
+        startDownloadService(context, release, downloadUrl).getOrElse { return Result.failure(it) }
         return when (val terminal = downloadState.first { state ->
             when (state) {
                 is UpdateDownloadState.Completed -> state.releaseTag == release.tagName
@@ -237,27 +346,42 @@ object GiteeAppUpdater {
     }
 
     @Synchronized
-    private fun startDownloadService(context: Context, release: GiteeReleaseInfo, downloadUrl: String) {
+    internal fun startDownloadService(
+        release: GiteeReleaseInfo,
+        launchService: () -> Unit
+    ): Result<Unit> {
         val current = _downloadState.value
         if (current is UpdateDownloadState.Downloading) {
-            if (current.releaseTag == release.tagName) return
-            _downloadState.value = UpdateDownloadState.Failed(
-                release.tagName,
-                "已有其他版本正在下载，请等待完成后重试"
+            if (current.releaseTag == release.tagName) return Result.success(Unit)
+            return Result.failure(
+                IllegalStateException("已有其他版本正在下载，请等待完成后重试")
             )
-            return
         }
-        if (current is UpdateDownloadState.Completed && current.releaseTag == release.tagName && current.apk.exists()) return
+        if (current is UpdateDownloadState.Completed && current.releaseTag == release.tagName && current.apk.exists()) {
+            return Result.success(Unit)
+        }
         _downloadState.value = UpdateDownloadState.Downloading(release.tagName, release.name, 0L, -1L)
-        val intent = Intent(context, UpdateDownloadForegroundService::class.java)
-            .setAction(UpdateDownloadForegroundService.ACTION_DOWNLOAD)
-            .putExtra(UpdateDownloadForegroundService.EXTRA_URL, downloadUrl)
-            .putExtra(UpdateDownloadForegroundService.EXTRA_TAG, release.tagName)
-            .putExtra(UpdateDownloadForegroundService.EXTRA_NAME, release.name)
-            .putExtra(UpdateDownloadForegroundService.EXTRA_APK_NAME, release.apkName)
-            .putExtra(UpdateDownloadForegroundService.EXTRA_PACKAGE_KIND, release.packageKind.name)
-        ContextCompat.startForegroundService(context.applicationContext, intent)
+        return try {
+            launchService()
+            Result.success(Unit)
+        } catch (error: RuntimeException) {
+            val message = "无法启动更新下载，请返回应用后重试"
+            _downloadState.value = UpdateDownloadState.Failed(release.tagName, message)
+            Result.failure(IllegalStateException(message, error))
+        }
     }
+
+    private fun startDownloadService(context: Context, release: GiteeReleaseInfo, downloadUrl: String): Result<Unit> =
+        startDownloadService(release) {
+            val intent = Intent(context, UpdateDownloadForegroundService::class.java)
+                .setAction(UpdateDownloadForegroundService.ACTION_DOWNLOAD)
+                .putExtra(UpdateDownloadForegroundService.EXTRA_URL, downloadUrl)
+                .putExtra(UpdateDownloadForegroundService.EXTRA_TAG, release.tagName)
+                .putExtra(UpdateDownloadForegroundService.EXTRA_NAME, release.name)
+                .putExtra(UpdateDownloadForegroundService.EXTRA_APK_NAME, release.apkName)
+                .putExtra(UpdateDownloadForegroundService.EXTRA_PACKAGE_KIND, release.packageKind.name)
+            ContextCompat.startForegroundService(context.applicationContext, intent)
+        }
 
     internal fun publishDownloadState(state: UpdateDownloadState) {
         _downloadState.value = state
@@ -267,19 +391,36 @@ object GiteeAppUpdater {
         context: Context,
         url: String,
         tag: String,
+        packageKind: DownloadPackageKind,
         apkName: String?,
         onProgress: (Long, Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
+        val downloadContext = currentCoroutineContext()
         runCatching {
-            val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            updateDir.listFiles()?.forEach { it.delete() }
+            val updateDir = File(context.cacheDir, "updates/${packageKind.name}").apply { mkdirs() }
             val safeName = apkName
                 ?.takeIf { it.endsWith(".apk", ignoreCase = true) }
                 ?.replace(Regex("[^A-Za-z0-9._-]"), "_")
                 ?: "SCVTC-Kejian-${tag.replace(Regex("[^A-Za-z0-9._-]"), "_")}.apk"
             val target = File(updateDir, safeName)
-            downloadToFile(url, target, onProgress)
+            downloadToFile(url, target) { downloaded, total ->
+                downloadContext.ensureActive()
+                onProgress(downloaded, total)
+            }
             require(target.length() > 0L) { "下载到的安装包为空" }
+            if (packageKind == DownloadPackageKind.AppUpdate) {
+                val manager = context.packageManager
+                val flags = android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                val downloaded = manager.getPackageArchiveInfo(target.absolutePath, flags)
+                    ?: error("下载的文件不是有效的 APK 安装包")
+                require(downloaded.packageName == context.packageName) { "安装包与当前应用不匹配" }
+                require(downloaded.longVersionCode >= manager.getPackageInfo(context.packageName, flags).longVersionCode) {
+                    "安装包版本低于当前应用，请在发布页检查新版"
+                }
+            }
+            // Keep the most recent successful download for each package kind.
+            updateDir.listFiles()?.filter { it != target && it.extension.equals("apk", ignoreCase = true) }
+                ?.forEach { it.delete() }
             target
         }
     }
@@ -294,6 +435,7 @@ object GiteeAppUpdater {
         )
 
     fun launchInstaller(context: Context, apk: File) {
+        require(apk.isFile) { "找不到安装包，请重新下载" }
         val apkUri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -308,52 +450,65 @@ object GiteeAppUpdater {
     }
 
     internal fun isVersionNewer(latest: String, current: String): Boolean {
-        val latestVersion = ParsedVersion.parse(latest)
-        val currentVersion = ParsedVersion.parse(current)
-        val maxSize = maxOf(latestVersion.numbers.size, currentVersion.numbers.size)
-        repeat(maxSize) { index ->
-            val latestPart = latestVersion.numbers.getOrElse(index) { 0 }
-            val currentPart = currentVersion.numbers.getOrElse(index) { 0 }
-            if (latestPart != currentPart) return latestPart > currentPart
-        }
-        if (latestVersion.isPrerelease != currentVersion.isPrerelease) {
-            return !latestVersion.isPrerelease
-        }
-        if (latestVersion.stage != currentVersion.stage) return latestVersion.stage > currentVersion.stage
-        return latestVersion.sequence > currentVersion.sequence
+        val latestVersion = ParsedVersion.parse(latest) ?: return false
+        val currentVersion = requireNotNull(ParsedVersion.parse(current)) { "无法识别当前版本号：$current" }
+        return latestVersion > currentVersion
     }
 
-    internal fun selectRelease(releases: List<GiteeReleaseInfo>, includeBeta: Boolean): GiteeReleaseInfo? =
-        releases.filter {
-            val version = ParsedVersion.parse(it.tagName)
-            !version.isExperimental && (includeBeta || (!it.prerelease && !version.isPrerelease))
+    internal fun selectRelease(releases: List<GiteeReleaseInfo>): GiteeReleaseInfo? =
+        releases.mapNotNull { release ->
+            ParsedVersion.parse(release.tagName)?.let { version -> release to version }
         }
-            .maxWithOrNull { left, right ->
-                when {
-                    isVersionNewer(left.tagName, right.tagName) -> 1
-                    isVersionNewer(right.tagName, left.tagName) -> -1
-                    else -> 0
-                }
-            }
+            .maxByOrNull { it.second }?.first
+
+    internal fun selectPublishedRelease(releases: List<JsonObject>, stableOnly: Boolean = false): GiteeReleaseInfo? {
+        val published = releases.mapNotNull { it.toPublishedReleaseInfo() }
+            .filter { ParsedVersion.parse(it.tagName) != null }
+        val latest = selectRelease(if (stableOnly) published.filter {
+            !it.prerelease && it.tagName.trim().substringBefore('+').matches(Regex("[vV]?\\d+(?:\\.\\d+)+"))
+        } else published) ?: return null
+        // A later optional release must still bring older clients past a required version.
+        val minimum = published.flatMap { release ->
+            listOfNotNull(release.minSupportedVersion, release.tagName.takeIf { release.mandatory && release != latest })
+        }.mapNotNull { tag -> ParsedVersion.parse(tag)?.let { tag to it } }
+            .maxByOrNull { it.second }?.first
+        return latest.copy(minSupportedVersion = minimum)
+    }
 
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences(UpdatePreferences, Context.MODE_PRIVATE)
 
-    private fun JsonObject.toReleaseInfo(): GiteeReleaseInfo {
+    private fun JsonObject.toPublishedReleaseInfo(): GiteeReleaseInfo? {
+        if ((this["draft"] as? JsonPrimitive)?.booleanOrNull == true) return null
         val tag = string("tag_name").ifBlank { string("name") }
-        require(tag.isNotBlank()) { "GitHub Release 缺少版本标签" }
-        val asset = releaseAssets().firstOrNull(ReleaseAsset::isAppUpdateApk)
+        if (tag.isBlank()) return null
+        val assets = releaseAssets()
+        val asset = assets.firstOrNull(ReleaseAsset::isAppUpdateApk)
+        if (asset == null && assets.any(ReleaseAsset::isCourseComponent)) return null
         val releasePage = string("html_url").ifBlank {
             "$GiteeRepositoryUrl/releases/tag/${Uri.encode(tag)}"
         }
+        val explicitMandatory = (this["mandatory"] as? JsonPrimitive)?.booleanOrNull
+            ?: (this["force_update"] as? JsonPrimitive)?.booleanOrNull
+        val explicitMinVersion = string("minSupportedVersion")
+            .ifBlank { string("min_supported_version") }
+            .ifBlank { string("min_version") }
+            .ifBlank { null }
+        val meta = parseReleaseMandatoryMetadata(
+            rawNotes = string("body"),
+            explicitMandatory = explicitMandatory,
+            explicitMinVersion = explicitMinVersion
+        )
         return GiteeReleaseInfo(
             name = string("name").ifBlank { tag },
             tagName = tag,
-            notes = string("body"),
+            notes = meta.cleanNotes,
             apkName = asset?.name,
             apkUrl = asset?.url,
             releaseUrl = releasePage,
-            prerelease = (this["prerelease"] as? JsonPrimitive)?.booleanOrNull ?: false
+            prerelease = (this["prerelease"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            mandatory = meta.mandatory,
+            minSupportedVersion = meta.minSupportedVersion
         )
     }
 
@@ -469,6 +624,7 @@ object GiteeAppUpdater {
                         lastReportedAt = now
                     }
                 }
+                require(totalBytes <= 0L || totalBytes == downloaded) { "安装包下载不完整" }
                 onProgress(downloaded, totalBytes)
             }
         }
@@ -503,7 +659,7 @@ object GiteeAppUpdater {
 }
 
 class UpdateDownloadForegroundService : Service() {
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var downloadJob: Job? = null
     private var activeTag: String? = null
 
@@ -534,12 +690,18 @@ class UpdateDownloadForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        startForeground(NOTIFICATION_ID, progressNotification(name, null, packageKind))
+        try {
+            startForeground(NOTIFICATION_ID, progressNotification(name, null, packageKind))
+        } catch (_: RuntimeException) {
+            GiteeAppUpdater.publishDownloadState(UpdateDownloadState.Failed(tag, "系统未允许启动下载，请重试"))
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         activeTag = tag
         downloadJob = serviceScope.launch {
             try {
                 var lastPercent: Int? = null
-                GiteeAppUpdater.performDownload(this@UpdateDownloadForegroundService, url, tag, apkName) { downloaded, total ->
+                GiteeAppUpdater.performDownload(this@UpdateDownloadForegroundService, url, tag, packageKind, apkName) { downloaded, total ->
                     val state = UpdateDownloadState.Downloading(tag, name, downloaded, total)
                     GiteeAppUpdater.publishDownloadState(state)
                     val percent = state.progressPercent
@@ -569,7 +731,16 @@ class UpdateDownloadForegroundService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
+        val downloading = GiteeAppUpdater.downloadState.value as? UpdateDownloadState.Downloading
+        if (downloading != null && downloading.releaseTag == activeTag) {
+            GiteeAppUpdater.publishDownloadState(UpdateDownloadState.Failed(downloading.releaseTag, "下载已中断，请重试"))
+        }
         downloadJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
@@ -721,37 +892,39 @@ class UpdateDownloadForegroundService : Service() {
 
 private data class ReleaseAsset(val name: String, val url: String)
 
-private data class ParsedVersion(
-    val numbers: List<Int>,
-    val stage: Int,
-    val sequence: Int,
-    val isExperimental: Boolean
-) {
-    val isPrerelease: Boolean get() = stage < 5
+internal class ParsedVersion private constructor(
+    private val numbers: List<Int>,
+    private val stage: Int,
+    private val sequence: Int
+) : Comparable<ParsedVersion> {
+    override fun compareTo(other: ParsedVersion): Int {
+        repeat(maxOf(numbers.size, other.numbers.size)) { index ->
+            val comparison = numbers.getOrElse(index) { 0 }.compareTo(other.numbers.getOrElse(index) { 0 })
+            if (comparison != 0) return comparison
+        }
+        return if (stage != other.stage) stage.compareTo(other.stage) else sequence.compareTo(other.sequence)
+    }
+
     companion object {
-        fun parse(raw: String): ParsedVersion {
-            val normalized = raw.trim().removePrefix("v").removePrefix("V")
-            val main = Regex("\\d+(?:\\.\\d+)*").find(normalized)
-                ?: error("无法识别版本号：$raw")
-            val numbers = main.value.split('.').map { it.toInt() }
-            val suffix = normalized.substring(main.range.last + 1).substringBefore('+')
-            val pre = Regex("(?i)(experimental|exp|dev|alpha|beta|preview|rc)[\\s._-]*(\\d*)").find(suffix)
-            val stage = when (pre?.groupValues?.get(1)?.lowercase()) {
-                "experimental", "exp" -> 0
-                "dev" -> 0
+        private val versionPattern = Regex(
+            """v?(\d+(?:\.\d+)*)(?:[\s._-]*(experimental|exp|dev|alpha|beta|preview|rc)[\s._-]*(\d*))?""",
+            RegexOption.IGNORE_CASE
+        )
+
+        fun parse(raw: String): ParsedVersion? {
+            val match = versionPattern.matchEntire(raw.trim().substringBefore('+')) ?: return null
+            val (numeric, stageName, sequenceText) = match.destructured
+            val numbers = numeric.split('.').map { it.toIntOrNull() ?: return null }
+            val stage = when (stageName.lowercase()) {
+                "experimental", "exp", "dev" -> 0
                 "alpha" -> 1
                 "beta" -> 2
                 "preview" -> 3
                 "rc" -> 4
                 else -> 5
             }
-            val stageName = pre?.groupValues?.get(1)?.lowercase()
-            return ParsedVersion(
-                numbers = numbers,
-                stage = stage,
-                sequence = pre?.groupValues?.get(2)?.toIntOrNull() ?: 0,
-                isExperimental = stageName == "experimental" || stageName == "exp"
-            )
+            val sequence = if (sequenceText.isEmpty()) 0 else sequenceText.toIntOrNull() ?: return null
+            return ParsedVersion(numbers, stage, sequence)
         }
     }
 }
@@ -760,11 +933,14 @@ private fun ReleaseAsset.isAppUpdateApk(): Boolean {
     val normalizedName = name.lowercase()
     val normalizedUrl = url.substringBefore('?').lowercase()
     val isApk = normalizedName.endsWith(".apk") || normalizedUrl.endsWith(".apk")
-    val isCourseComponent = normalizedName.contains("coloros-course-component") ||
-        normalizedName.contains("wakeup-proxy")
-    return isApk && !isCourseComponent
+    return isApk && !isCourseComponent()
 }
 
+private fun ReleaseAsset.isCourseComponent(): Boolean {
+    val fileName = name.lowercase()
+    val urlName = url.substringBefore('?').substringAfterLast('/').lowercase()
+    return listOf("coloros-course-component", "wakeup-proxy").any { it in fileName || it in urlName }
+}
 private fun JsonObject.string(key: String): String =
     (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
 

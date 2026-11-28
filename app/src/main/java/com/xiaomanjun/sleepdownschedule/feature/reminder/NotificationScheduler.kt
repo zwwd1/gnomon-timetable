@@ -1157,6 +1157,7 @@ object NotificationScheduler {
     }
 
     internal fun startLiveUpdateService(context: Context, payload: LiveUpdatePayload) {
+        if (!com.xiaomanjun.sleepdownschedule.app.config.SleepDownRemoteConfig.publicConfig.value.switches.liveActivities) return
         if (!payload.isPreview() && payload.kind == LiveUpdateKind.COURSE &&
             ColorOSCourseExperiment.suppressesPreClassLiveUpdate(context) &&
             payload.statusAt().phase == LiveUpdatePhase.BEFORE_CLASS) return

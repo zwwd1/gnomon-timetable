@@ -19,7 +19,8 @@ import androidx.core.view.WindowCompat
 @Composable
 fun ImmersiveGuideWindow(onDismiss: () -> Unit, lightSystemBars: Boolean? = null, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(
-        dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false
+        dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+        securePolicy = com.xiaomanjun.sleepdownschedule.app.config.secureDialogPolicy()
     )) {
         val view = LocalView.current
         val surface = MaterialTheme.colorScheme.surface

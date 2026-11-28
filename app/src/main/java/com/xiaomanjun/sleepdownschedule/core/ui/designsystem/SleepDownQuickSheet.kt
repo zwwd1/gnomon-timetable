@@ -160,7 +160,9 @@ fun SleepDownPickerDialog(
         surfaceModifier = visuals.surfaceModifier,
         backgroundModifier = visuals.backgroundModifier,
         animationProgressState = visuals.animationProgress,
-        enablePredictiveBackAnimation = false,
+        motionSpec = SleepDownMotion.surface(LocalSleepDownMotionEnabled.current),
+        enablePredictiveBackAnimation = cn.scvtc.campus.LocalAppExperience.current.predictiveBack &&
+            LocalSleepDownMotionEnabled.current,
         excludeFromBackdropCapture = true,
         renderInRootScaffold = resolvedRenderInRootScaffold,
         outsideMargin = DpSize(

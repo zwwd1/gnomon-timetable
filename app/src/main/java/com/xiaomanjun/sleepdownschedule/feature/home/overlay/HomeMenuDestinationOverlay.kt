@@ -14,7 +14,7 @@ import com.xiaomanjun.sleepdownschedule.feature.importing.*
 import com.xiaomanjun.sleepdownschedule.core.ui.settings.*
 
 import android.graphics.Bitmap
-import androidx.activity.compose.BackHandler
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.predictiveOverlayBack
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -574,11 +574,12 @@ internal fun HomeMenuDestinationOverlayHost(
     }
 
     val shown = request ?: renderedRequest
-    BackHandler(enabled = shown != null) { latestDismiss() }
+    val backGesture = predictiveOverlayBack(request != null) { latestDismiss() }
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .then(backGesture)
             .graphicsLayer { clip = false }
             .semantics { testTag = "benchmark_home_menu_destination" }
             .onSizeChanged { rootSize = it }

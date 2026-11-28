@@ -2,10 +2,15 @@ package com.xiaomanjun.sleepdownschedule.core.ui.designsystem
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.OverscrollEffect
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -36,6 +41,8 @@ fun SleepDownSecondaryPageList(
     horizontalPadding: Dp? = null,
     sectionSpacing: Dp? = null,
     state: LazyListState = rememberLazyListState(),
+    overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
+    userScrollEnabled: Boolean = true,
     content: LazyListScope.() -> Unit
 ) {
     val resolvedHorizontalPadding = horizontalPadding ?: when (style) {
@@ -53,6 +60,8 @@ fun SleepDownSecondaryPageList(
     LazyColumn(
         modifier = modifier,
         state = state,
+        overscrollEffect = overscrollEffect,
+        userScrollEnabled = userScrollEnabled,
         contentPadding = PaddingValues(
             start = resolvedHorizontalPadding,
             end = resolvedHorizontalPadding,
@@ -60,6 +69,26 @@ fun SleepDownSecondaryPageList(
             bottom = contentBottomPadding
         ),
         verticalArrangement = Arrangement.spacedBy(resolvedSectionSpacing),
+        content = content
+    )
+}
+
+@Composable
+internal fun SleepDownSecondaryPageList(
+    columns: StaggeredGridCells,
+    contentTopPadding: Dp,
+    contentBottomPadding: Dp,
+    gap: Dp,
+    modifier: Modifier = Modifier,
+    content: LazyStaggeredGridScope.() -> Unit
+) {
+    val margin = SleepDownDesignTokens.SecondaryPage.HorizontalPadding
+    LazyVerticalStaggeredGrid(
+        columns = columns,
+        modifier = modifier,
+        contentPadding = PaddingValues(start = margin, end = margin, top = contentTopPadding, bottom = contentBottomPadding),
+        horizontalArrangement = Arrangement.spacedBy(gap),
+        verticalItemSpacing = gap,
         content = content
     )
 }

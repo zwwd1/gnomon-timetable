@@ -59,4 +59,21 @@ class TimetableJsonTest {
         assertTrue(runCatching { BackupCodec.encode(original.copy(preferences = preferences.copy(
             presentation = preferences.presentation!!.copy(dock = listOf("unknown"))))) }.isFailure)
     }
+
+    @Test fun decodeStripsUtf8BomAndKeepsValidSchedule() {
+        val original = fileTestArchive()
+        val schedule = original.data.schedules.single()
+        val encoded = TimetableJsonCodec.encode(TimetableJsonDocument(metadata = original.metadata, schedule = schedule))
+        val bomBytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + encoded.toByteArray(Charsets.UTF_8)
+        val decoded = TimetableJsonCodec.decode(TimetableJsonCodec.decodeUtf8(bomBytes))
+        assertEquals(schedule, decoded.data.schedules.single())
+    }
+
+    @Test fun decodeUtf8RejectsInvalidByteSequence() {
+        val error = runCatching {
+            TimetableJsonCodec.decodeUtf8(byteArrayOf(0x7B, 0x80.toByte(), 0xFF.toByte(), 0x7D))
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error?.message?.contains("UTF-8") == true)
+    }
 }

@@ -6,6 +6,8 @@ import com.xiaomanjun.sleepdownschedule.feature.schedule.autorefresh.AutoRefresh
 import com.xiaomanjun.sleepdownschedule.feature.schedule.autorefresh.AutoRefreshScheduleWorker
 
 import com.xiaomanjun.sleepdownschedule.app.config.SleepDownRemoteConfig
+import com.xiaomanjun.sleepdownschedule.app.config.DeviceExperience
+import com.xiaomanjun.sleepdownschedule.app.config.Presence
 import com.xiaomanjun.sleepdownschedule.core.performance.*
 import com.xiaomanjun.sleepdownschedule.core.remoteconfig.*
 import com.xiaomanjun.sleepdownschedule.core.wallpaper.*
@@ -22,12 +24,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 import com.xiaomanjun.sleepdownschedule.core.identity.AppIconManager
@@ -37,6 +41,7 @@ import com.xiaomanjun.sleepdownschedule.feature.widget.WidgetAppearanceRepositor
 import com.xiaomanjun.sleepdownschedule.feature.coloros.ColorOSCourseBridge
 import com.xiaomanjun.sleepdownschedule.feature.experimental.XiaomiSuperIsland
 import com.xiaomanjun.sleepdownschedule.transition.ActivityTransitionCoordinator
+import com.xiaomanjun.sleepdownschedule.app.state.ScheduleStartup
 
 /**
  * Process-level dependency owner and lifecycle coordinator.
@@ -57,17 +62,35 @@ class CourseScheduleApp : Application() {
     private var pendingGeneralSettings: ScheduleConfigEntity? = null
     private var pendingNotificationSettings: ScheduleConfigEntity? = null
     private var pendingHomeChromeBlurScale: Float? = null
+    private val storageStartup = ScheduleStartup {
+        withContext(Dispatchers.IO) {
+            try {
+                BackupRestoreService(this@CourseScheduleApp, database).resumePending().forEach { result ->
+                    result.warnings.forEach { Log.w("CourseScheduleApp", "Backup restore resume: $it") }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("CourseScheduleApp", "Backup restore resume failed", error)
+            }
+            repository.ensureDefaults()
+        }
+    }
+
+    internal suspend fun prepareScheduleStorage() = storageStartup.prepare()
 
     override fun onCreate() {
         super.onCreate()
+        DeviceExperience.initialize(this)
         cn.scvtc.campus.LocalCrashReports.install(this)
         cn.scvtc.campus.OfficialAuthHost.install(this)
         AppIconManager.onIconChanged = { TodayCoursesWidgetProvider.refreshAll(this) }
-        AppIconManager.applyStoredMode(this)
-        AutoRefreshScheduleWorker.ensureSchedule(this, AutoRefreshScheduleStore.load(this))
+        applicationScope.launch(Dispatchers.IO) {
+            AutoRefreshScheduleWorker.ensureSchedule(this@CourseScheduleApp, AutoRefreshScheduleStore.load(this@CourseScheduleApp))
+        }
         SleepDownRemoteConfig.initialize(this, applicationScope)
+        Presence.start(this, applicationScope)
         ActivityTransitionCoordinator.install(this)
-        if (BuildConfig.SLEEPDOWN_EXPERIMENTAL_FEATURES) ColorOSCourseBridge.install(this, database)
         if (BuildConfig.SLEEPDOWN_EXPERIMENTAL_FEATURES) {
             applicationScope.launch(Dispatchers.IO) { XiaomiSuperIsland.restoreInterruptedBypass(this@CourseScheduleApp) }
         }
@@ -80,8 +103,13 @@ class CourseScheduleApp : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 setTaskExcludedFromRecents(false)
-                NotificationScheduler.requestRefresh(this@CourseScheduleApp)
-                cn.scvtc.campus.ScvtcNativeBridge.foreground(this@CourseScheduleApp)
+                applicationScope.launch(Dispatchers.Main.immediate) {
+                    prepareScheduleStorage()
+                    if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                        NotificationScheduler.requestRefresh(this@CourseScheduleApp)
+                        cn.scvtc.campus.ScvtcNativeBridge.foreground(this@CourseScheduleApp)
+                    }
+                }
             }
 
             override fun onStop(owner: LifecycleOwner) {
@@ -151,24 +179,23 @@ class CourseScheduleApp : Application() {
 
     private fun setTaskExcludedFromRecents(excluded: Boolean) {
         val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        activityManager.appTasks.forEach { task ->
-            runCatching { task.setExcludeFromRecents(excluded) }
+        try {
+            activityManager.appTasks.forEach { task ->
+                runCatching { task.setExcludeFromRecents(excluded) }
+            }
+        } catch (error: SecurityException) {
+            Log.w("CourseScheduleApp", "Device did not allow recent-task update", error)
         }
     }
 
     private suspend fun cleanupPersistedAppData() {
-        runCatching {
-            BackupRestoreService(this, database).resumePending()
-        }.onSuccess { results ->
-            results.flatMap { it.warnings }.forEach { warning ->
-                Log.w("CourseScheduleApp", "Backup restore resume: $warning")
-            }
-        }.onFailure { error ->
-            Log.w("CourseScheduleApp", "Backup restore resume failed", error)
-        }
         cleanupTransientCacheData()
+        prepareScheduleStorage()
+        if (BuildConfig.SLEEPDOWN_EXPERIMENTAL_FEATURES) {
+            runCatching { ColorOSCourseBridge.install(this, database) }
+                .onFailure { Log.w("CourseScheduleApp", "ColorOS bridge unavailable", it) }
+        }
         runCatching {
-            repository.ensureDefaults()
             cleanupUnreferencedScheduleWallpapers(this, repository.referencedWallpaperUris())
             ScheduleSnapshotStore.cleanupUnreferenced(this, repository.referencedScheduleIds())
         }.onFailure { error ->

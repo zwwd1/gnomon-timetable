@@ -4,6 +4,7 @@
 package top.yukonga.miuix.kmp.layout
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -117,6 +118,7 @@ internal fun DialogContentLayout(
     forceCenter: Boolean = false,
     animationProgressState: MutableFloatState? = null,
     enablePredictiveBackAnimation: Boolean = true,
+    motionSpec: FiniteAnimationSpec<Float>? = null,
     content: @Composable () -> Unit,
 ) {
     val animationProgress = remember { Animatable(0f, visibilityThreshold = 0.0001f) }
@@ -147,7 +149,7 @@ internal fun DialogContentLayout(
             }
             animationProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = if (largeAtStart) {
+                animationSpec = motionSpec ?: if (largeAtStart) {
                     folmeSpring(damping = 0.9f, response = 0.3f)
                 } else {
                     spring(dampingRatio = 0.88f, stiffness = 450f, visibilityThreshold = 0.0001f)
@@ -163,7 +165,7 @@ internal fun DialogContentLayout(
             }
             animationProgress.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 260, easing = DecelerateEasing(1.5f)),
+                animationSpec = motionSpec ?: tween(durationMillis = 260, easing = DecelerateEasing(1.5f)),
             )
             dimProgress.snapTo(0f)
             internalVisible.value = false

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -132,59 +133,101 @@ fun SchoolGuidePresentation(
 @Composable
 private fun WelcomeStage(warm: Boolean, reduceMotion: Boolean, entering: Boolean,
     onClose: () -> Unit, onStart: () -> Unit, modifier: Modifier, onButtonPosition: (Offset) -> Unit) {
-    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    var resumed by remember(life) { mutableStateOf(life.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) }
-    DisposableEffect(life) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
-            resumed = life.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-        }
-        life.addObserver(observer)
-        onDispose { life.removeObserver(observer) }
-    }
-    val scale = remember { Animatable(if (reduceMotion) 1f else .5f) }
+    val scale = remember { Animatable(if (reduceMotion) 1f else .86f) }
     val alpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val action = remember { Animatable(if (reduceMotion) 1f else 0f) }
-    var originY by remember { mutableFloatStateOf(.43f) }
-    var rootTop by remember { mutableFloatStateOf(0f) }
-    var rootHeight by remember { mutableFloatStateOf(1f) }
     LaunchedEffect(reduceMotion) {
         if (reduceMotion) { scale.snapTo(1f); alpha.snapTo(1f); action.snapTo(1f) }
         else {
-            launch { scale.animateTo(.95f, tween(440, easing = androidx.compose.animation.core.CubicBezierEasing(.39f,.575f,.565f,1f)))
-                scale.animateTo(1f, tween(700, easing = androidx.compose.animation.core.CubicBezierEasing(.215f,.61f,.355f,1f))) }
-            launch { delay(60); alpha.animateTo(1f, tween(320)) }
-            launch { delay(1340); action.animateTo(1f, tween(450)) }
+            launch { scale.animateTo(1f, spring(dampingRatio = .76f, stiffness = 270f)) }
+            launch { delay(40); alpha.animateTo(1f, tween(340)) }
+            launch { delay(160); action.animateTo(1f, spring(dampingRatio = .82f, stiffness = 300f)) }
         }
     }
-    Box(modifier.background(Color(0xFF060B15)).onGloballyPositioned {
-        rootTop = it.positionInRoot().y; rootHeight = it.size.height.toFloat().coerceAtLeast(1f)
+    val ctaEnabled = action.value > .6f && !entering
+    Box(modifier.background(Color(0xFF151D2A)).drawWithContent {
+        val halo = if (warm) Color(0xFF3F5972) else Color(0xFF374B66)
+        drawRect(Brush.radialGradient(
+            listOf(halo, Color(0xFF1B2A3B), Color(0xFF151D2A)),
+            center = Offset(size.width * .5f, size.height * .38f),
+            radius = size.height * .62f
+        ))
+        drawContent()
     }) {
-        androidx.compose.ui.viewinterop.AndroidView(factory = { WelcomeLightField(it) },
-            update = { it.configure(warm, resumed, reduceMotion, originY) }, modifier = Modifier.matchParentSize())
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onClose, colors = ButtonDefaults.textButtonColors(contentColor = Color.White.copy(alpha = .72f))) { Text("稍后体验", fontSize = 12.sp) }
+        Column(
+            Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .clip(com.kyant.shapes.Capsule())
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .border(1.dp, Color.White.copy(alpha = 0.24f), com.kyant.shapes.Capsule())
+                        .clickable(role = Role.Button, onClick = onClose)
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("跳过", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.90f))
+                }
             }
-            Spacer(Modifier.weight(.30f))
-            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.xiaomanjun.sleepdownschedule.R.drawable.brand_mark_cutout),
-                contentDescription = if (warm) "Gnomon 镂空标志" else "Lumen 镂空标志",
-                modifier = Modifier.size(92.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value })
-            Spacer(Modifier.height(22.dp))
-            Text(if (warm) "Gnomon" else "Lumen", fontSize = 40.sp, lineHeight = 48.sp, fontWeight = FontWeight.Medium,
-                color = Color.White, modifier = Modifier.onGloballyPositioned {
-                    originY = (it.boundsInRoot().center.y - rootTop) / rootHeight
-                }.graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value })
-            Text("课程表", fontSize = 17.sp, color = Color.White.copy(alpha = .8f),
-                modifier = Modifier.padding(top = 5.dp).graphicsLayer { this.alpha = alpha.value })
+            Spacer(Modifier.weight(.28f))
+            Box(
+                Modifier
+                    .graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value }
+                    .size(112.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(com.xiaomanjun.sleepdownschedule.R.drawable.brand_app_icon),
+                    contentDescription = if (warm) "Gnomon 标志" else "Lumen 标志",
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+            Text(
+                if (warm) "Gnomon" else "Lumen",
+                fontSize = 42.sp,
+                lineHeight = 48.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.5).sp,
+                color = Color.White,
+                modifier = Modifier
+                    .graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value }
+            )
+            Text(
+                "校园课程表",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Normal,
+                color = Color.White.copy(alpha = 0.86f),
+                modifier = Modifier.padding(top = 8.dp).graphicsLayer { this.alpha = alpha.value }
+            )
             Spacer(Modifier.weight(.32f))
-            Text("先看演示，再开始你的校园日常", fontSize = 13.sp, color = Color.White.copy(alpha = .76f),
-                modifier = Modifier.graphicsLayer { this.alpha = action.value })
-            Spacer(Modifier.height(20.dp))
-            PaperGuideArrow(warm, true, reduceMotion, "开始了解，进入操作演示",
-                modifier = Modifier.onGloballyPositioned { onButtonPosition(it.boundsInRoot().center) }
-                    .graphicsLayer { this.alpha = action.value; scaleX = .9f + .1f * action.value; scaleY = scaleX },
-                enabled = action.value > .98f && !entering, circular = true, onClick = onStart)
-            Spacer(Modifier.weight(.14f))
+            Row(
+                modifier = Modifier
+                    .onGloballyPositioned { onButtonPosition(it.boundsInRoot().center) }
+                    .graphicsLayer {
+                        this.alpha = action.value
+                        translationY = if (reduceMotion) 0f else (1f - action.value) * 18.dp.toPx()
+                    }
+                    .heightIn(min = 54.dp)
+                    .clip(com.kyant.shapes.Capsule())
+                    .background(Color.White.copy(alpha = if (ctaEnabled) 0.22f else 0.10f))
+                    .border(1.2.dp, Color.White.copy(alpha = 0.42f), com.kyant.shapes.Capsule())
+                    .clickable(enabled = ctaEnabled, role = Role.Button, onClick = onStart)
+                    .semantics { contentDescription = "开始了解，进入操作演示" }
+                    .padding(horizontal = 30.dp, vertical = 15.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("开始体验", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.weight(.12f))
         }
     }
 }

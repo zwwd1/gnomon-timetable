@@ -46,7 +46,8 @@ internal fun CampusDonationImage() {
         }}){Text("保存原图到相册")}
     }?:Text("此构建未提供赞赏码。自愿赞赏不影响任何功能。",Modifier.padding(16.dp))
     if(message.isNotBlank())Text(message,Modifier.padding(8.dp))
-    if(expanded)Dialog({expanded=false},properties=DialogProperties(usePlatformDefaultWidth=false)){
+    if(expanded)Dialog({expanded=false},properties=DialogProperties(usePlatformDefaultWidth=false,
+        securePolicy = com.xiaomanjun.sleepdownschedule.app.config.secureDialogPolicy())){
         bitmap?.let{Image(it.asImageBitmap(),"赞赏码原图，点按关闭",Modifier.fillMaxWidth().padding(16.dp).clickable{expanded=false},contentScale=ContentScale.Fit)}
     }
 }

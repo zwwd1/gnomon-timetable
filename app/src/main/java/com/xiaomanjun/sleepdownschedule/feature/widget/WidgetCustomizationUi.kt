@@ -6,6 +6,10 @@ import com.xiaomanjun.sleepdownschedule.glass.ui.*
 import com.xiaomanjun.sleepdownschedule.feature.home.*
 import com.xiaomanjun.sleepdownschedule.feature.settings.*
 import com.xiaomanjun.sleepdownschedule.core.wallpaper.*
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownActionState
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownActionStyle
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownSecondaryPageList
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownSecondaryPageStyle
 import com.xiaomanjun.sleepdownschedule.feature.course.editor.*
 
 import com.xiaomanjun.sleepdownschedule.*
@@ -47,15 +51,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import com.kyant.shapes.RoundedRectangle
 import com.kyant.shapes.Capsule
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Icon
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.AppIcon as Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -126,6 +130,7 @@ internal fun updateWidgetDefaultAppearance(
 )
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 fun WidgetCustomizationScreen(
     state: AppState,
     backdrop: Backdrop?,
@@ -141,6 +146,8 @@ fun WidgetCustomizationScreen(
     var editRequest by remember { mutableStateOf<WidgetEditRequest?>(null) }
     var editorSourceHandedOff by remember { mutableStateOf(false) }
     var currentPreviewBounds by remember { mutableStateOf(Rect.Zero) }
+    var resettingType by remember { mutableStateOf<WidgetAppearanceVariant?>(null) }
+    var restoredAppearance by remember { mutableStateOf<WidgetAppearanceEntity?>(null) }
     val adaptiveMetrics = rememberHomeAdaptiveMetrics()
     val topPadding = detailContentTopPadding() +
         if (adaptiveMetrics.isLargeScreen) 18.dp else 0.dp
@@ -157,6 +164,7 @@ fun WidgetCustomizationScreen(
     }
     fun installedIds(type: WidgetAppearanceVariant): IntArray = manager.getAppWidgetIds(providerComponent(type))
     val widgetTypes = ActiveWidgetAppearanceVariants
+    var weekDisplay by remember(context) { mutableStateOf(readWeekWidgetDisplay(context)) }
     val pagerState = rememberPagerState { widgetTypes.size }
     val selectedPage by remember(pagerState) {
         derivedStateOf { pagerState.settledPage.coerceIn(widgetTypes.indices) }
@@ -238,15 +246,20 @@ fun WidgetCustomizationScreen(
     val current = widgetAppearanceForType(appearances, selectedType, currentId)
     val darkPage = appUsesDarkTheme(state.config)
     val hasWallpaper = current.wallpaperUri != null
+    val resetting = resettingType == selectedType
+    val restoreState = when {
+        resetting -> SleepDownActionState.Busy
+        current == restoredAppearance -> SleepDownActionState.Done
+        else -> SleepDownActionState.Ready
+    }
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(
+        SleepDownSecondaryPageList(
+            contentTopPadding = topPadding,
+            contentBottomPadding = DockScrollPadding,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = topPadding,
-                bottom = DockScrollPadding
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            style = SleepDownSecondaryPageStyle.Immersive,
+            sectionSpacing = 14.dp
         ) {
             item {
                 Column(
@@ -265,7 +278,7 @@ fun WidgetCustomizationScreen(
                             pageSize = PageSize.Fixed(cardWidth),
                             contentPadding = PaddingValues(horizontal = (maxWidth - cardWidth) / 2),
                             pageSpacing = 4.dp,
-                            beyondViewportPageCount = (widgetTypes.size - 1).coerceAtLeast(0),
+                            beyondViewportPageCount = 1,
                             key = { page -> widgetTypes[page].key },
                             modifier = Modifier.fillMaxWidth().height(252.dp)
                         ) { page ->
@@ -320,6 +333,7 @@ fun WidgetCustomizationScreen(
                                                 }
                                             },
                                         useParentSize = true,
+                                        display = if (type == WidgetAppearanceVariant.WEEK_SCHEDULE) weekDisplay else null,
                                         onBoundsChanged = {
                                             if (page == pagerState.currentPage) currentPreviewBounds = it
                                         },
@@ -335,11 +349,58 @@ fun WidgetCustomizationScreen(
                         pagerState = pagerState,
                         pageCount = widgetTypes.size
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
+                    androidx.compose.foundation.layout.FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        widgetTypes.forEachIndexed { index, variant ->
+                            com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownCapsuleButton(
+                                variant.displayName,
+                                style = if (variant == selectedType) SleepDownActionStyle.Primary else SleepDownActionStyle.Secondary,
+                                onClick = { scope.launch { pagerState.animateScrollToPage(index) } }
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                    val feature = when (selectedType) {
+                        WidgetAppearanceVariant.COURSES_LARGE -> "4×2 · 浏览今日课程与节次"
+                        WidgetAppearanceVariant.COURSES_SQUARE -> "2×2 · 聚焦当前或下一节课"
+                        WidgetAppearanceVariant.WEEK_SCHEDULE -> "周课表 · 滑动查看当天节次"
+                        else -> selectedType.displayName
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(14.dp).height(3.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                        Text(feature, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (selectedType == WidgetAppearanceVariant.WEEK_SCHEDULE) {
+                        GlassPreferenceSection("小组件适应布局") {
+                            SettingsGroup(backdrop, state.config) {
+                                androidx.compose.foundation.layout.FlowRow(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    WeekWidgetDisplay.entries.forEach { display ->
+                                        com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownCapsuleButton(
+                                            display.label,
+                                            style = if (display == weekDisplay) SleepDownActionStyle.Primary else SleepDownActionStyle.Secondary,
+                                            onClick = {
+                                                weekDisplay = display
+                                                saveWeekWidgetDisplay(context, display)
+                                                refresh(WidgetAppearanceVariant.WEEK_SCHEDULE)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     LiquidMenuButton(
                         backdrop = backdrop,
                         label = if (widgetPreviews[selectedType] == null) "加载预览…" else "添加到桌面",
@@ -354,7 +415,7 @@ fun WidgetCustomizationScreen(
                                 Toast.makeText(context, "当前桌面不支持直接添加，请在桌面长按空白处添加小组件", Toast.LENGTH_LONG).show()
                             }
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         textColorOverride = Color.White,
                         surfaceColorOverride = Color(0xFF0A84FF).copy(alpha = 0.72f)
                     )
@@ -362,6 +423,7 @@ fun WidgetCustomizationScreen(
                         backdrop = backdrop,
                         label = "自定义背景",
                         onClick = {
+                            if (resettingType == selectedType) return@LiquidMenuButton
                             editorSourceHandedOff = false
                             editRequest = WidgetEditRequest(
                                 current,
@@ -369,7 +431,7 @@ fun WidgetCustomizationScreen(
                                 currentPreviewBounds
                             )
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         textColorOverride = if (darkPage) Color.White else Color.Black,
                         surfaceColorOverride = if (darkPage) {
                             Color(0xFF4A4A4F).copy(alpha = 0.72f)
@@ -390,7 +452,7 @@ fun WidgetCustomizationScreen(
                         subtitle = if (current.wallpaperUri == null) "先选择一张图片" else "关闭不会删除图片和取景",
                         checked = current.enabled,
                         backdrop = backdrop,
-                        enabled = current.wallpaperUri != null,
+                        enabled = hasWallpaper && !resetting,
                         onCheckedChange = { enabled ->
                             saveDefault(selectedType) { it.copy(enabled = enabled) }
                         }
@@ -402,7 +464,7 @@ fun WidgetCustomizationScreen(
                         value = current.blurDp / 10f,
                         range = 0f..1f,
                         backdrop = backdrop,
-                        enabled = hasWallpaper,
+                        enabled = hasWallpaper && !resetting,
                         onLive = { value ->
                             previewDefault(selectedType) { it.copy(blurDp = value * 10f) }
                         },
@@ -420,7 +482,7 @@ fun WidgetCustomizationScreen(
                         value = current.brightness,
                         range = 0.35f..1f,
                         backdrop = backdrop,
-                        enabled = hasWallpaper,
+                        enabled = hasWallpaper && !resetting,
                         onLive = { value ->
                             previewDefault(selectedType) { it.copy(brightness = value) }
                         },
@@ -434,16 +496,35 @@ fun WidgetCustomizationScreen(
                     SettingsDivider()
                     SettingsActionRow(
                         title = "恢复默认",
-                        subtitle = "清除当前组件类型的背景",
-                        buttonText = "恢复",
-                        iconRes = R.drawable.ic_download,
+                        subtitle = "仅清除所选类型的背景设置，其他小组件和课表数据照常保留。",
+                        buttonText = when (restoreState) {
+                            SleepDownActionState.Ready -> "恢复"
+                            SleepDownActionState.Busy -> "正在恢复"
+                            SleepDownActionState.Done -> "已恢复"
+                        },
+                        iconRes = R.drawable.ic_material_settings_backup_restore,
                         backdrop = backdrop,
+                        actionStyle = SleepDownActionStyle.Secondary,
+                        actionState = restoreState,
+                        enabled = resetting || (resettingType == null && restoreState == SleepDownActionState.Ready),
                         onClick = {
-                            val targetType = selectedType
-                            scope.launch {
-                                repository.reset(targetType, currentId)
-                                reload()
-                                refresh(targetType)
+                            if (resettingType == null && restoreState == SleepDownActionState.Ready) {
+                                val targetType = selectedType
+                                resettingType = targetType
+                                scope.launch {
+                                    try {
+                                        val restored = repository.reset(targetType, currentId)
+                                        reload()
+                                        refresh(targetType)
+                                        restoredAppearance = restored
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, "背景恢复失败，请重试", Toast.LENGTH_SHORT).show()
+                                    } finally {
+                                        resettingType = null
+                                    }
+                                }
                             }
                         }
                     )
@@ -582,6 +663,7 @@ private fun WidgetRemoteViewsPreview(
     preserveCanonicalSize: Boolean = false,
     useParentSize: Boolean = false,
     transparentBackground: Boolean = false,
+    display: WeekWidgetDisplay? = null,
     onBoundsChanged: (Rect) -> Unit = {},
     onReady: () -> Unit = {},
     onRemoteViewsReady: (RemoteViews) -> Unit = {}
@@ -591,7 +673,7 @@ private fun WidgetRemoteViewsPreview(
     var remoteViews by remember(type) { mutableStateOf<RemoteViews?>(null) }
     val latestOnReady = rememberUpdatedState(onReady)
     val latestOnRemoteViewsReady = rememberUpdatedState(onRemoteViewsReady)
-    LaunchedEffect(type, appearance, state, transparentBackground) {
+    LaunchedEffect(type, appearance, state, transparentBackground, display) {
         // Slider/crop gestures can emit dozens of appearance snapshots per second. Keep the
         // last valid preview on screen and collapse that burst into one expensive bitmap pass.
         if (remoteViews != null) delay(90)

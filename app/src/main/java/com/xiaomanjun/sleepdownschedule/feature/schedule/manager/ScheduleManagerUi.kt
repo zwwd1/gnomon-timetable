@@ -62,7 +62,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import com.kyant.shapes.RoundedRectangle
 import com.kyant.shapes.Capsule
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Icon
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.AppIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1128,7 +1128,8 @@ fun ScheduleRenameDialog(
     onSave: (String) -> Unit
 ) {
     var name by remember(profile.id) { mutableStateOf(profile.name) }
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false,
+        securePolicy = com.xiaomanjun.sleepdownschedule.app.config.secureDialogPolicy())) {
         CenterLiquidDialog(backdrop = backdrop, config = config) {
             LiquidDialogHeader(
                 title = "重命名课表",

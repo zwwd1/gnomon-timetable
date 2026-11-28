@@ -32,7 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.Icon
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.AppIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -296,6 +296,8 @@ private fun LiquidAlertContent(
     backdrop: Backdrop?,
     config: ScheduleConfigEntity,
     messageContent: (@Composable () -> Unit)? = null,
+    headerContent: (@Composable () -> Unit)? = null,
+    centerTitle: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     // Alerts own their material tint, so their foreground must follow that stable surface rather
@@ -324,14 +326,20 @@ private fun LiquidAlertContent(
                 SleepDownDesignTokens.CenteredDialog.AlertVerticalPadding
         )
     ) {
+        if (headerContent != null) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { headerContent() }
+            Spacer(Modifier.height(10.dp))
+        }
         Text(
             text = title,
             modifier = Modifier
+                .then(if (centerTitle) Modifier.fillMaxWidth() else Modifier)
                 .offset(y = copyLift)
                 .padding(
                     horizontal = SleepDownDesignTokens.CenteredDialog.AlertTextHorizontalInset
                 ),
             style = MaterialTheme.typography.titleLarge,
+            textAlign = if (centerTitle) androidx.compose.ui.text.style.TextAlign.Center else null,
             fontWeight = FontWeight.SemiBold,
             color = foreground
         )
@@ -440,8 +448,13 @@ fun LiquidAlertDialog(
     backdrop: Backdrop?,
     config: ScheduleConfigEntity,
     onDismissRequest: () -> Unit,
+    dismissible: Boolean = true,
+    forceCenter: Boolean = true,
+    headerContent: (@Composable () -> Unit)? = null,
+    centerTitle: Boolean = false,
     messageContent: (@Composable () -> Unit)? = null
 ) {
+    androidx.activity.compose.BackHandler(enabled = !dismissible) {}
     val completeUnderlayBackdrop = LocalCenteredDialogSceneBackdrop.current ?: backdrop
     var visible by remember { mutableStateOf(true) }
     var completion by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -470,11 +483,13 @@ fun LiquidAlertDialog(
         title = null,
         enableWindowDim = false,
         backgroundColor = Color.Transparent,
-        forceCenter = true,
+        forceCenter = forceCenter,
         surfaceModifier = visuals.surfaceModifier,
         backgroundModifier = visuals.backgroundModifier,
         animationProgressState = visuals.animationProgress,
-        enablePredictiveBackAnimation = false,
+        motionSpec = SleepDownMotion.surface(LocalSleepDownMotionEnabled.current),
+        enablePredictiveBackAnimation = dismissible && cn.scvtc.campus.LocalAppExperience.current.predictiveBack &&
+            LocalSleepDownMotionEnabled.current,
         excludeFromBackdropCapture = true,
         renderInRootScaffold = renderInRootScaffold,
         outsideMargin = DpSize(
@@ -485,7 +500,7 @@ fun LiquidAlertDialog(
             SleepDownDesignTokens.CenteredDialog.ContentPadding,
             SleepDownDesignTokens.CenteredDialog.AlertVerticalPadding
         ),
-        onDismissRequest = { closeThen(onDismissRequest) },
+        onDismissRequest = { if (dismissible) closeThen(onDismissRequest) },
         onDismissFinished = {
             val action = completion
             completion = null
@@ -498,7 +513,9 @@ fun LiquidAlertDialog(
             actions = animatedActions,
             backdrop = completeUnderlayBackdrop,
             config = config,
-            messageContent = messageContent
+            messageContent = messageContent,
+            headerContent = headerContent,
+            centerTitle = centerTitle
         )
     }
 }
@@ -529,7 +546,9 @@ fun LiquidContentDialog(
         surfaceModifier = visuals.surfaceModifier,
         backgroundModifier = visuals.backgroundModifier,
         animationProgressState = visuals.animationProgress,
-        enablePredictiveBackAnimation = false,
+        motionSpec = SleepDownMotion.surface(LocalSleepDownMotionEnabled.current),
+        enablePredictiveBackAnimation = cn.scvtc.campus.LocalAppExperience.current.predictiveBack &&
+            LocalSleepDownMotionEnabled.current,
         excludeFromBackdropCapture = true,
         renderInRootScaffold = LocalCenteredDialogRenderInRootScaffold.current,
         outsideMargin = DpSize(12.dp, 16.dp), insideMargin = DpSize(0.dp, 0.dp),

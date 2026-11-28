@@ -4,11 +4,14 @@ package com.kyant.backdrop.catalog.components
 
 import com.xiaomanjun.sleepdownschedule.glass.ui.*
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,8 +27,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.LocalSleepDownMotionEnabled
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -76,6 +83,7 @@ fun LiquidToggle(
     val trackHeight = if (compact) 24.dp else 28.dp
     val thumbWidth = if (compact) 32.dp else 40.dp
     val thumbHeight = if (compact) 20.dp else 24.dp
+    val motionEnabled = LocalSleepDownMotionEnabled.current
     val dragWidth = with(density) { (trackWidth - thumbWidth - 4.dp).toPx() }
     val animationScope = rememberCoroutineScope()
     var didDrag by remember { mutableStateOf(false) }
@@ -112,6 +120,9 @@ fun LiquidToggle(
                     else (fraction - delta).fastCoerceIn(0f, 1f)
             }
         )
+    }
+    SideEffect {
+        dampedDragAnimation.motionEnabled = motionEnabled
     }
     LaunchedEffect(dampedDragAnimation) {
         snapshotFlow { fraction }
@@ -185,6 +196,21 @@ fun LiquidToggle(
                     role = Role.Switch
                 }
                 .then(dampedDragAnimation.modifier)
+                // 消费主通道抬手事件，避免嵌套在整行 toggleable 里时触发双次切换。
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.changedToUpIgnoreConsumed()) {
+                                change.consume()
+                                break
+                            }
+                            if (!change.pressed) break
+                        }
+                    }
+                }
                 .sleepDownGlassSurface(
                     backdrop = rememberGlassCombinedBackdrop(
                         backdrop,

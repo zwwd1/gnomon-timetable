@@ -3,6 +3,8 @@
 
 package top.yukonga.miuix.kmp.overlay
 
+import androidx.compose.animation.core.FiniteAnimationSpec
+
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
@@ -64,6 +66,7 @@ fun OverlayDialog(
     animationProgressState: MutableFloatState? = null,
     enablePredictiveBackAnimation: Boolean = true,
     excludeFromBackdropCapture: Boolean = true,
+    motionSpec: FiniteAnimationSpec<Float>? = null,
     content: @Composable () -> Unit,
 ) {
     DialogContentLayout(
@@ -100,6 +103,7 @@ fun OverlayDialog(
         forceCenter = forceCenter,
         animationProgressState = animationProgressState,
         enablePredictiveBackAnimation = enablePredictiveBackAnimation,
+        motionSpec = motionSpec,
         content = content,
     )
 }

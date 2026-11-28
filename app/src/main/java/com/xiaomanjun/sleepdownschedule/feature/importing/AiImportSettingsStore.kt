@@ -92,6 +92,7 @@ object AiImportSettingsStore {
      * managed daily-free provider is a valid fallback whenever its signed configuration is ready.
      */
     fun resolveAvailableSettings(context: Context): AiImportSettings? {
+        if (!SleepDownRemoteConfig.publicConfig.value.switches.ai) return null
         load(context).takeIf { it.isReadyForUse() }?.let { return it }
 
         val userSettings = selectableProfiles(context)

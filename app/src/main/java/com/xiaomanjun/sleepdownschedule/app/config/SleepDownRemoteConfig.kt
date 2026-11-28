@@ -1,23 +1,30 @@
 package com.xiaomanjun.sleepdownschedule.app.config
 
 import com.xiaomanjun.sleepdownschedule.*
-import com.xiaomanjun.sleepdownschedule.core.analytics.InstallationAnalytics
 import com.xiaomanjun.sleepdownschedule.core.remoteconfig.*
 
 import com.xiaomanjun.sleepdownschedule.feature.importing.*
 
 import android.content.Context
 import androidx.core.content.edit
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 object SleepDownRemoteConfig {
-    private const val CloudServicesPaused = true
     private const val RefreshIntervalMillis = 5L * 60L * 1_000L
     private const val ExperiencePrefs = "sleepdown_remote_experience"
     private const val ShownNoticesKey = "shown_notice_ids_v1"
@@ -31,62 +38,106 @@ object SleepDownRemoteConfig {
     val state = mutableState.asStateFlow()
     private val mutableExperience = MutableStateFlow(RemoteExperienceState())
     val experience = mutableExperience.asStateFlow()
+    private val mutablePublicConfig = MutableStateFlow(PublicConfiguration())
+    internal val publicConfig = mutablePublicConfig.asStateFlow()
 
-    @Volatile private var store: RemoteConfigStore? = null
     @Volatile private var appContext: Context? = null
 
     fun initialize(context: Context, scope: CoroutineScope) {
-        // This independent campus fork has paused cloud services and telemetry.
-        if (CloudServicesPaused) return
         val applicationContext = context.applicationContext
         if (!initialized.compareAndSet(false, true)) return
         appContext = applicationContext
-        val configStore = RemoteConfigStore(applicationContext)
-        store = configStore
-        val cached = configStore.load()
-        mutableState.value = RemoteConfigState(cached?.bootstrap, cached?.lastFetchTimeMillis ?: 0L)
-        recomputeExperience(applicationContext)
-        // The bootstrap is a persisted, encrypted transport configuration. Once it is available,
-        // make the resolved provider active immediately so a process restart does not turn a valid
-        // backend-issued key back into an unconfigured "none" provider.
-        activateResolvedProvider(applicationContext)
         scope.launch(Dispatchers.IO) {
-            refreshIfNeeded(applicationContext, force = false)
-            InstallationAnalytics(applicationContext).sync()
+            val prefs = applicationContext.getSharedPreferences("public_remote_config", Context.MODE_PRIVATE)
+            prefs.getString("body", null)?.let {
+                runCatching { decodePublicConfiguration(it) }.getOrNull()?.let { cached ->
+                    publish(applicationContext, cached, prefs.getLong("success", 0))
+                }
+            }
+            combine(ProcessLifecycleOwner.get().lifecycle.currentStateFlow, DeviceExperience.networkAvailable) { lifecycle, online ->
+                lifecycle.isAtLeast(Lifecycle.State.STARTED) && online
+            }.distinctUntilChanged().collectLatest { available ->
+                if (!available) return@collectLatest
+                while (isActive) {
+                    recomputeExperience(applicationContext)
+                    refreshIfNeeded(applicationContext, force = false)
+                    delay(RefreshIntervalMillis)
+                }
+            }
         }
     }
 
     fun refresh(scope: CoroutineScope, force: Boolean = true) {
         val context = appContext ?: return
+        recomputeExperience(context)
         scope.launch(Dispatchers.IO) { refreshIfNeeded(context, force) }
     }
 
     private fun refreshIfNeeded(context: Context, force: Boolean) {
-        val configStore = store ?: return
-        val previous = configStore.load()
-        if (!force && System.currentTimeMillis() - (previous?.lastFetchTimeMillis ?: 0L) < RefreshIntervalMillis) return
+        val prefs = context.getSharedPreferences("public_remote_config", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val age = now - prefs.getLong("attempt", 0L)
+        if (age in 0 until (if (force) 15_000L else RefreshIntervalMillis)) return
         if (!refreshInProgress.compareAndSet(false, true)) return
-		mutableState.value = mutableState.value.copy(lastError = null, isRefreshing = true)
+        prefs.edit { putLong("attempt", now) }
+        mutableState.value = mutableState.value.copy(lastError = null, isRefreshing = true)
         try {
-            when (val result = RemoteConfigClient().fetchBootstrap(previous?.etag)) {
-                is BootstrapFetchResult.Updated -> {
-                    configStore.save(result.bootstrap, result.etag)
-                    mutableState.value = RemoteConfigState(result.bootstrap, System.currentTimeMillis())
-                    recomputeExperience(context)
-                    activateResolvedProvider(context)
-                    AiImportSettingsStore.notifyRemoteConfigChanged()
+            val sources = listOf(
+                "https://raw.githubusercontent.com/zwwd1/gnomon-timetable/main/releases/remote-config.json",
+                "https://api.github.com/repos/zwwd1/gnomon-timetable/contents/releases/remote-config.json?ref=main"
+            )
+            for ((index, source) in sources.withIndex()) {
+                val loaded = runCatching {
+                    val connection = (URL(source).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 4_000
+                        readTimeout = 5_000
+                        setRequestProperty("Accept", "application/vnd.github.raw+json")
+                        if (prefs.getInt("source", -1) == index && prefs.contains("body")) {
+                            prefs.getString("etag", null)?.let { setRequestProperty("If-None-Match", it) }
+                        }
+                    }
+                    try {
+                        val body = when (connection.responseCode) {
+                            304 -> checkNotNull(prefs.getString("body", null))
+                            200 -> connection.inputStream.use { input ->
+                                val bytes = input.readNBytes(128 * 1024 + 1)
+                                require(bytes.size <= 128 * 1024)
+                                bytes.toString(Charsets.UTF_8)
+                            }
+                            else -> error("public config unavailable")
+                        }
+                        val config = decodePublicConfiguration(body)
+                        val success = System.currentTimeMillis()
+                        prefs.edit {
+                            putString("body", body)
+                            putInt("source", index)
+                            putString("etag", connection.getHeaderField("ETag") ?: prefs.getString("etag", null).takeIf { connection.responseCode == 304 })
+                            putLong("success", success)
+                        }
+                        publish(context, config, success)
+                    } finally {
+                        connection.disconnect()
+                    }
                 }
-                BootstrapFetchResult.NotModified -> {
-                    configStore.markNotModified()
-                    mutableState.value = mutableState.value.copy(lastFetchTimeMillis = System.currentTimeMillis(), lastError = null)
-                }
+                if (loaded.isSuccess) return
             }
-        } catch (error: Throwable) {
-            mutableState.value = mutableState.value.copy(lastError = error.message ?: "远程配置刷新失败")
+            mutableState.value = mutableState.value.copy(lastError = "公开配置暂不可用")
         } finally {
             mutableState.value = mutableState.value.copy(isRefreshing = false)
             refreshInProgress.set(false)
         }
+    }
+
+    private fun publish(context: Context, config: PublicConfiguration, fetchedAt: Long) {
+        val previous = mutablePublicConfig.value
+        mutablePublicConfig.value = config
+        mutableState.value = RemoteConfigState(
+            RemoteBootstrap(1, fetchedAt / 1000, notices = config.notices, donations = config.donations),
+            fetchedAt
+        )
+        recomputeExperience(context)
+        if (previous.switches.ai != config.switches.ai) AiImportSettingsStore.notifyRemoteConfigChanged()
     }
 
     fun managedFreeSettings(context: Context, effort: AiReasoningEffort): AiImportSettings {
@@ -112,7 +163,8 @@ object SleepDownRemoteConfig {
     ).let { it.apiKey.isNotBlank() && it.profile.baseUrl.isNotBlank() && it.profile.defaultModel.isNotBlank() }
 
     fun managedFreeStatusMessage(context: Context): String {
-        if (CloudServicesPaused) return "云服务已暂停；可选 AI 仅在自行配置并主动使用时联网。"
+        if (!mutablePublicConfig.value.switches.ai) return "AI 服务暂时停用。"
+        if (mutableState.value.bootstrap?.ai == null) return "自定义 AI 仅在主动使用时连接所选服务。"
         val ai = mutableState.value.bootstrap?.ai ?: return "正在获取每日免费 AI 配置，请稍后重试。"
         when (ai.availability(estimatedServerTimeSeconds())) {
             RemoteAiAvailability.DISABLED -> return ai.message.ifBlank { "每日免费 AI 当前正在维护，请稍后重试，或使用自己的 API Key。" }
@@ -162,6 +214,7 @@ object SleepDownRemoteConfig {
         val now = estimatedServerTimeSeconds()
         val notice = bootstrap.notices.firstOrNull { item ->
             item.enabled && item.startAt <= now && (item.endAt == null || item.endAt > now) &&
+                BuildConfig.VERSION_CODE.toLong() in (item.minVersionCode ?: 0)..(item.maxVersionCode ?: Long.MAX_VALUE) &&
                 if (item.displayMode == "dialog") item.id !in dialogNoticesShownThisProcess
                 else item.id.toString() !in shown
         }
@@ -197,5 +250,5 @@ object SleepDownRemoteConfig {
         )
     }
 
-    internal fun estimatedServerTimeSeconds(): Long = store?.estimatedServerTimeSeconds() ?: System.currentTimeMillis() / 1_000L
+    internal fun estimatedServerTimeSeconds(): Long = System.currentTimeMillis() / 1_000L
 }

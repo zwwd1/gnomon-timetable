@@ -13,7 +13,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -22,111 +21,58 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import com.xiaomanjun.sleepdownschedule.glass.LocalGlassCoordinatesFrozen
 import com.xiaomanjun.sleepdownschedule.glass.LocalGlassSampleRecordKey
-import kotlin.math.abs
 import kotlin.math.min
 
-private const val SwitchGroupCount = 6
-private const val SwitchGroupDelayMillis = 18
-private val SwitchContentSpring = spring<Float>(dampingRatio = 0.74f, stiffness = 260f, visibilityThreshold = 0.0015f)
-// The page/background leads every content group, brakes early and has only a small rebound.
-private val SwitchPageSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 700f, visibilityThreshold = 0.0015f)
+private val SwitchPageSpring = spring<Float>(dampingRatio = 1f, stiffness = 620f, visibilityThreshold = 0.0015f)
 
 internal enum class HomeSwitchClip { None, Page, TopBar }
 
-/** The page arrives first; the accepted content springs follow in six staggered groups. */
+/** A single position keeps the page, its background and text on the same frame. */
 @Stable
 internal class HomeSwitchMotion(initialSecondary: Boolean, private val target: State<Boolean>) {
     private val page = Animatable(if (initialSecondary) 1f else 0f)
-    private val tracks = List(SwitchGroupCount) { Animatable(if (initialSecondary) 1f else 0f) }
     // Animatable resets velocity on cancellation. Keep the last frame for a continuous reversal.
     private var pageVelocity = 0f
-    private val velocities = FloatArray(SwitchGroupCount)
     private var settledSecondary by mutableStateOf(initialSecondary)
     private var running by mutableStateOf(false)
-    val progress: State<Float> = page.asState()
+    val progress: Float get() = page.value.coerceIn(0f, 1f)
     val moving: Boolean get() = running || settledSecondary != target.value
 
-    // Keep sampling throughout the stagger and the spring's overshoot/settling frames.
-    // All glass consumers share one immutable key per frame instead of rebuilding the same
-    // lists for every card's sample pass. State reads remain in drawing, outside composition.
-    val sampleKey: List<Float> by derivedStateOf { listOf(page.value) + tracks.map { it.value } }
-    val pageSampleKey: Any by derivedStateOf { Triple(page.value, cornerFraction, moving) }
-
     val cornerFraction: Float by derivedStateOf {
-            // Follow the whole motion envelope. Clamping progress to 0..1 erased the corners
-            // at the first endpoint crossing, exactly when the spring started rebounding.
-            fun edgeDistance(value: Float) = min(abs(value), abs(1f - value))
-            val distance = maxOf(edgeDistance(page.value), tracks.maxOf { edgeDistance(it.value) })
-            val fraction = (distance / 0.06f).coerceIn(0f, 1f)
-            fraction * fraction * (3f - 2f * fraction)
-        }
+        val distance = min(progress, 1f - progress)
+        val fraction = (distance / 0.06f).coerceIn(0f, 1f)
+        fraction * fraction * (3f - 2f * fraction)
+    }
 
     fun retains(secondary: Boolean): Boolean = moving || settledSecondary == secondary
-    fun groupProgress(group: Int): Float = tracks[group.coerceIn(0, SwitchGroupCount - 1)].value
 
     suspend fun animateTo(secondary: Boolean) {
         val destination = if (secondary) 1f else 0f
-        if (page.value == destination && pageVelocity == 0f &&
-            tracks.all { it.value == destination } && velocities.all { it == 0f }) {
+        if (page.value == destination && pageVelocity == 0f) {
             settledSecondary = secondary
             running = false
             return
         }
-        // On reversal keep every group's current position, without another initial pause.
-        val settledPosition = if (settledSecondary) 1f else 0f
-        val interrupted = page.value != settledPosition || pageVelocity != 0f ||
-            tracks.any { it.value != settledPosition } || velocities.any { it != 0f }
-        val durationScale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
         running = true
-        var completed = false
-        try {
-            coroutineScope {
-                launch {
-                    page.animateTo(destination, animationSpec = SwitchPageSpring,
-                        initialVelocity = pageVelocity) {
-                        pageVelocity = velocity
-                    }
-                    pageVelocity = 0f
-                }
-                tracks.forEachIndexed { group, track ->
-                    launch {
-                        if (!interrupted) delay((group * SwitchGroupDelayMillis * durationScale).toLong())
-                        track.animateTo(destination, animationSpec = SwitchContentSpring,
-                            initialVelocity = velocities[group]) {
-                            velocities[group] = velocity
-                        }
-                        velocities[group] = 0f
-                    }
-                }
-            }
-            settledSecondary = secondary
-            completed = true
-        } finally {
-            // An interrupted LaunchedEffect is replaced with a new target. Clearing this flag
-            // between cancellation and restart would unmount the outgoing pane and its groups
-            // while their Animatables still hold an in-flight position.
-            if (completed) running = false
+        // Keep both panes mounted if the effect is cancelled for a reversal.
+        page.animateTo(destination, animationSpec = SwitchPageSpring, initialVelocity = pageVelocity) {
+            pageVelocity = velocity
         }
+        pageVelocity = 0f
+        settledSecondary = secondary
+        running = false
     }
 }
 
@@ -146,9 +92,7 @@ internal fun Modifier.homeSwitchLayer(
 ): Modifier {
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     return graphicsLayer {
-        translationX = direction * size.width * ((if (secondary) 1f else 0f) - motion.progress.value)
-        // Keep rounding through the trailing content's rebound, then release the clip at rest.
-        // Do not clamp the translation: the spring must be allowed to overshoot and return.
+        translationX = direction * size.width * ((if (secondary) 1f else 0f) - motion.progress)
         clip = pageClip != HomeSwitchClip.None && motion.moving
         shape = if (clip) {
             val radius = 32.dp * motion.cornerFraction
@@ -156,39 +100,6 @@ internal fun Modifier.homeSwitchLayer(
             RoundedCornerShape(topStart = radius, topEnd = radius, bottomEnd = bottom, bottomStart = bottom)
         } else RectangleShape
     }
-}
-
-private class SwitchPageScope(val motion: HomeSwitchMotion, val width: State<Int>, val direction: Float)
-private val LocalSwitchPages = staticCompositionLocalOf<List<SwitchPageScope>> { emptyList() }
-
-/** Apply once per real content group, so text, cards and their decorations move together. */
-@Composable
-internal fun Modifier.homeSwitchGroup(cardOrderFraction: Float? = null): Modifier {
-    val pages = LocalSwitchPages.current
-    if (pages.isEmpty()) return this
-    val group = remember { mutableIntStateOf(-1) }
-    val tracked = onGloballyPositioned { coordinates ->
-        if (group.intValue < 0 || pages.none { it.motion.moving }) {
-            val height = coordinates.findRootCoordinates().size.height.coerceAtLeast(1)
-            val top = coordinates.localToRoot(Offset.Zero).y
-            // A timetable card's place among real cards matters even when scrolling puts several
-            // cards in the same screen band. Blend that order with its current visible position.
-            val screenFraction = (top / height).coerceIn(0f, 1f)
-            val fraction = cardOrderFraction?.let { order ->
-                (order.coerceIn(0f, 1f) * 0.55f + screenFraction * 0.45f)
-            } ?: screenFraction
-            group.intValue = (fraction * SwitchGroupCount).toInt().coerceIn(0, SwitchGroupCount - 1)
-        }
-    }
-    // At rest the translation is zero. Releasing this layer keeps card glass in the same
-    // clipping stack as its wallpaper sampler; the six staggered tracks are kept for motion.
-    return if (pages.any { it.motion.moving }) tracked.graphicsLayer {
-        translationX = pages.sumOf { page ->
-            (page.direction * page.width.value *
-                (page.motion.progress.value - page.motion.groupProgress(group.intValue))).toDouble()
-        }.toFloat()
-        clip = false
-    } else tracked
 }
 
 @Composable
@@ -212,10 +123,6 @@ internal fun HomeSwitchPane(
         }
     }
     if (!visible && !(retainContent && warmed)) return
-    val width = remember { mutableIntStateOf(0) }
-    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-    val parents = LocalSwitchPages.current
-    val pages = remember(parents, motion, direction) { parents + SwitchPageScope(motion, width, direction) }
     val inputModifier = if (motion.moving && visible) {
         Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
             awaitPointerEventScope {
@@ -231,7 +138,6 @@ internal fun HomeSwitchPane(
                 val child = measurable.measure(constraints)
                 layout(child.width, child.height) { if (visible) child.placeRelative(0, 0) }
             }
-            .onSizeChanged { width.intValue = it.width }
             .homeSwitchLayer(motion, secondary, pageClip).then(inputModifier),
         contentAlignment = contentAlignment
     ) {
@@ -241,7 +147,6 @@ internal fun HomeSwitchPane(
         val frozen = remember(visible, parentFrozen) { { !visible || parentFrozen() } }
         val sampleKey = remember(visible, parentKey) { { if (visible) parentKey() else hiddenKey } }
         CompositionLocalProvider(
-            LocalSwitchPages provides pages,
             LocalHomePaneVisible provides (LocalHomePaneVisible.current && visible),
             LocalGlassCoordinatesFrozen provides frozen,
             LocalGlassSampleRecordKey provides sampleKey,

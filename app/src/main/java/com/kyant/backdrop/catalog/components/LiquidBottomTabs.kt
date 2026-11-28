@@ -3,11 +3,13 @@
 package com.kyant.backdrop.catalog.components
 
 import com.xiaomanjun.sleepdownschedule.glass.ui.*
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.LocalSleepDownMotionEnabled
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -34,10 +37,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
@@ -46,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.graphics.lerp as lerpColor
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.catalog.utils.DampedDragAnimation
 import com.kyant.backdrop.catalog.utils.InteractiveHighlight
@@ -102,31 +112,33 @@ fun LiquidBottomTabs(
     lightContainerColor: Color = Color(0xFFFAFAFA),
     lightAccentColor: Color = Color(0xFF0088FF),
     useOfficialGlassParameters: Boolean = false,
+    crystalDock: Boolean = false,
     content: @Composable RowScope.() -> Unit
 ) {
     val appearance = com.xiaomanjun.sleepdownschedule.glass.LocalGlassAppearance.current
+    val motionEnabled = LocalSleepDownMotionEnabled.current
     val pressAmount = if (appearance.usesMaterialOverride && appearance.style == com.xiaomanjun.sleepdownschedule.glass.GlassStyle.LIQUID) appearance.current.press else if (appearance.usesMaterialOverride) .25f else 1f
     val isLightTheme = isLightThemeOverride ?: !isSystemInDarkTheme()
     // Theme ownership can change when a dock moves between wallpaper-adaptive Home and the app
     // themed settings page. Keep one Kyant surface alive and crossfade its material after the tab
     // settles; recreating light/dark surfaces at release produces a visible one-frame flash.
-    val themeBlend by animateFloatAsState(
+    // Keep animated color/blend/progress holders out of composition reads so LiquidBottomTabs
+    // updates only draw/layer phases without triggering full tree recompositions per frame.
+    val themeBlendState = animateFloatAsState(
         targetValue = if (isLightTheme) 1f else 0f,
-        animationSpec = tween(220),
+        animationSpec = if (motionEnabled) tween(220) else snap(),
         label = "LiquidBottomTabsThemeBlend"
     )
-    val animatedContainerAlpha by animateFloatAsState(
+    val animatedContainerAlphaState = animateFloatAsState(
         targetValue = containerAlpha,
-        animationSpec = tween(220),
+        animationSpec = if (motionEnabled) tween(220) else snap(),
         label = "LiquidBottomTabsContainerAlpha"
     )
-    val accentColor by animateColorAsState(
-        targetValue = if (isLightTheme) lightAccentColor else Color(0xFF0091FF),
-        animationSpec = tween(220),
+    val accentColorState = animateColorAsState(
+        targetValue = if (isLightTheme || crystalDock) lightAccentColor else Color(0xFF0091FF),
+        animationSpec = if (motionEnabled) tween(220) else snap(),
         label = "LiquidBottomTabsAccentColor"
     )
-    val lightContainerSurface = lightContainerColor.copy(alpha = animatedContainerAlpha)
-    val darkContainerSurface = Color(0xFF121212).copy(alpha = animatedContainerAlpha)
 
     val tabsBackdrop = rememberGlassLayerBackdrop(
         domain = GlassBackdropDomain.ChromeCombined,
@@ -153,13 +165,12 @@ fun LiquidBottomTabs(
             depthEffect = false
         )
     }
-    val movingAccentMaterial = remember(
-        containerMaterial,
-        useOfficialGlassParameters,
-        officialHighlightAlpha
-    ) {
-        containerMaterial.copy(
-            highlightAlpha = if (useOfficialGlassParameters) officialHighlightAlpha else 0.45f
+    val movingAccentMaterial = remember(blurRadius, crystalDock) {
+        GlassMaterialSpec.simpleBlur(if (crystalDock) 0.dp else blurRadius).copy(
+            highlightAlpha = 0f,
+            shadowAlpha = 0f,
+            innerShadowAlpha = 0f,
+            useVibrancy = false
         )
     }
     val selectedLensHeight = indicatorLensHeight ?: if (useOfficialGlassParameters) 10f.dp else 22f.dp
@@ -225,7 +236,7 @@ fun LiquidBottomTabs(
             (constraints.maxWidth.toFloat() - horizontalPadding.toPx() * 2f) / tabsCount
         }
         val offsetAnimation = remember { Animatable(0f) }
-        val panelOffset by remember(density) {
+        val panelOffset by remember(density, constraints.maxWidth) {
             derivedStateOf {
                 val fraction = (offsetAnimation.value / constraints.maxWidth).fastCoerceIn(-1f, 1f)
                 with(density) {
@@ -240,6 +251,7 @@ fun LiquidBottomTabs(
         val latestLtr = androidx.compose.runtime.rememberUpdatedState(isLtr)
         val latestSelection = androidx.compose.runtime.rememberUpdatedState(selectedTabIndex)
         val latestOnSelected = androidx.compose.runtime.rememberUpdatedState(onTabSelected)
+        val latestHaptics = androidx.compose.runtime.rememberUpdatedState(LocalHapticFeedback.current)
         val animationScope = rememberCoroutineScope()
         var currentIndex by remember {
             mutableIntStateOf(selectedTabIndex().fastCoerceIn(0, tabsCount - 1))
@@ -256,20 +268,26 @@ fun LiquidBottomTabs(
                 pressedScale = 78f / 56f,
                 onDragStarted = {},
                 onDragStopped = {
+                    val animateRelease = this.motionEnabled
                     val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, latestCount.value - 1)
-                    currentIndex = targetIndex
-                    animateToValue(targetIndex.toFloat())
+                    if (currentIndex == targetIndex) animateToValue(targetIndex.toFloat())
+                    else currentIndex = targetIndex
                     animationScope.launch {
                         offsetAnimation.animateTo(
                             0f,
-                            spring(1f, 300f, 0.5f)
+                            if (animateRelease) spring(1f, 300f, 0.5f) else snap()
                         )
                     }
                 },
                 onDrag = { _, dragAmount ->
+                    val prior = targetValue.fastRoundToInt()
+                    val next = (targetValue + dragAmount.x / latestTabWidth.value.coerceAtLeast(1f) *
+                        if (latestLtr.value) 1f else -1f).fastCoerceIn(0f, (latestCount.value - 1).toFloat())
+                    if (next.fastRoundToInt() != prior) {
+                        latestHaptics.value.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
                     updateValue(
-                        (targetValue + dragAmount.x / latestTabWidth.value.coerceAtLeast(1f) * if (latestLtr.value) 1f else -1f)
-                            .fastCoerceIn(0f, (latestCount.value - 1).toFloat())
+                        next
                     )
                     animationScope.launch {
                         offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x)
@@ -278,14 +296,17 @@ fun LiquidBottomTabs(
             )
         }
         androidx.compose.runtime.SideEffect {
+            dampedDragAnimation.motionEnabled = motionEnabled
+            dampedDragAnimation.positionAnimation = null
             dampedDragAnimation.valueRange = 0f..(tabsCount - 1).coerceAtLeast(1).toFloat()
-            dampedDragAnimation.pressedScale = 1f + (78f / 56f - 1f) * pressAmount
+            dampedDragAnimation.pressedScale = if (crystalDock) 78f / 56f else 1f + (78f / 56f - 1f) * pressAmount
             dampedDragAnimation.responseFactor = if (appearance.usesMaterialOverride) appearance.current.response else 1f
         }
-        LaunchedEffect(selectedTabIndex(), tabsCount) {
+        LaunchedEffect(selectedTabIndex(), tabsCount, motionEnabled) {
             val index = selectedTabIndex().fastCoerceIn(0, tabsCount - 1)
-            if (currentIndex != index || abs(dampedDragAnimation.targetValue - index.toFloat()) > 0.01f) {
+            if (currentIndex != index) {
                 currentIndex = index
+            } else if (!motionEnabled || abs(dampedDragAnimation.targetValue - index.toFloat()) > 0.01f) {
                 dampedDragAnimation.animateToValue(index.toFloat())
             }
         }
@@ -340,8 +361,10 @@ fun LiquidBottomTabs(
                     },
                     shadowOverride = if (containerShadowEnabled) ({ Shadow.Default }) else null,
                     onDrawSurface = {
-                        drawRect(darkContainerSurface, alpha = 1f - themeBlend)
-                        drawRect(lightContainerSurface, alpha = themeBlend)
+                        val themeBlend = themeBlendState.value
+                        val surfaceAlpha = animatedContainerAlphaState.value
+                        drawRect(Color(0xFF121212).copy(alpha = surfaceAlpha), alpha = 1f - themeBlend)
+                        drawRect(lightContainerColor.copy(alpha = surfaceAlpha), alpha = themeBlend)
                     }
                 )
                 .then(interactiveHighlight.modifier)
@@ -354,18 +377,24 @@ fun LiquidBottomTabs(
 
         if (movingAccentContent) {
             CompositionLocalProvider(
+                LocalLiquidBottomTabReplay provides true,
                 LocalLiquidBottomTabScale provides {
                     lerp(1f, pressedContentScale, dampedDragAnimation.pressProgress)
                 }
             ) {
-                Row(
+                Box(
                     Modifier
                         .clearAndSetSemantics {}
                         .alpha(0f)
-                        .glassBackdropProducer(tabsBackdrop)
                         .graphicsLayer {
                             translationX = panelOffset
                         }
+                        .glassBackdropProducer(tabsBackdrop)
+                        .height(containerHeight)
+                        .fillMaxWidth()
+                ) {
+                    Box(Modifier.fillMaxSize()
+                        .padding(if (crystalDock) 2.5.dp else 0.dp)
                         .sleepDownGlassSurface(
                             backdrop = backdrop,
                             descriptor = movingAccentDescriptor,
@@ -373,33 +402,25 @@ fun LiquidBottomTabs(
                             shape = { Capsule() },
                             effectFrame = GlassEffectFrame(blur = null),
                             effectsOverride = {
-                                val progress = dampedDragAnimation.pressProgress
-                                vibrancy()
-                                blur(blurRadius.toPx())
-                                lens(
-                                    lensHeight.toPx() * progress,
-                                    lensAmount.toPx() * progress,
-                                    chromaticAberration = chromaticAberrationEnabled
-                                )
+                                if (!crystalDock) blur(blurRadius.toPx())
                             },
-                            highlightOverride = {
-                                val progress = dampedDragAnimation.pressProgress
-                                Highlight.Default.copy(alpha = progress * if (useOfficialGlassParameters) officialHighlightAlpha else 0.45f)
-                            },
-                            shadowOverride = if (containerShadowEnabled) ({ Shadow.Default }) else null,
                             onDrawSurface = {
-                                drawRect(darkContainerSurface, alpha = 1f - themeBlend)
-                                drawRect(lightContainerSurface, alpha = themeBlend)
+                                val themeBlend = themeBlendState.value
+                                val surfaceAlpha = animatedContainerAlphaState.value
+                                drawRect(Color(0xFF121212).copy(alpha = surfaceAlpha), alpha = 1f - themeBlend)
+                                drawRect(lightContainerColor.copy(alpha = surfaceAlpha), alpha = themeBlend)
                             }
-                        )
-                        .then(interactiveHighlight.modifier)
-                        .height(indicatorHeight)
-                        .fillMaxWidth()
-                        .padding(horizontal = horizontalPadding)
-                        .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = content
-                )
+                        ))
+                    Row(
+                        Modifier.fillMaxSize()
+                            .padding(horizontal = horizontalPadding)
+                            .then(if (crystalDock) Modifier else Modifier.graphicsLayer {
+                                colorFilter = ColorFilter.tint(accentColorState.value)
+                            }),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = content
+                    )
+                }
             }
         }
 
@@ -407,40 +428,40 @@ fun LiquidBottomTabs(
             Modifier
                 .padding(horizontal = horizontalPadding)
                 .graphicsLayer {
-                    val progress = dampedDragAnimation.pressProgress
-                    val widthOverflowPx = indicatorWidthOverflow.toPx() * progress
                     translationX =
-                        if (isLtr) dampedDragAnimation.value * tabWidth + panelOffset - widthOverflowPx / 2f
-                        else size.width - (dampedDragAnimation.value + 1f) * tabWidth + panelOffset + widthOverflowPx / 2f
+                        if (isLtr) dampedDragAnimation.value * tabWidth + panelOffset
+                        else size.width - (dampedDragAnimation.value + 1f) * tabWidth + panelOffset
                 }
                 .then(interactiveHighlight.gestureModifier)
                 .then(dampedDragAnimation.modifier)
                 .sleepDownGlassSurface(
                     // Replay the selected icon/text for every style. Only the container is blurred.
-                    backdrop = rememberGlassCombinedBackdrop(backdrop, tabsBackdrop),
+                    backdrop = if (movingAccentContent) rememberGlassCombinedBackdrop(backdrop, tabsBackdrop) else backdrop,
                     descriptor = indicatorDescriptor,
                     material = indicatorMaterial,
                     shape = { Capsule() },
                     effectFrame = GlassEffectFrame(blur = null),
                     effectsOverride = {
                         val progress = dampedDragAnimation.pressProgress
-                        if (appearance.style == com.xiaomanjun.sleepdownschedule.glass.GlassStyle.LIQUID) lens(
+                        if (progress > .004f && appearance.style == com.xiaomanjun.sleepdownschedule.glass.GlassStyle.LIQUID) lens(
                             selectedLensHeight.toPx() * progress,
                             selectedLensAmount.toPx() * progress,
-                            chromaticAberration = if (useOfficialGlassParameters) true else chromaticAberrationEnabled
+                            depthEffect = crystalDock,
+                            chromaticAberration = if (useOfficialGlassParameters) true else chromaticAberrationEnabled,
+                            dispersionStrength = if (crystalDock) progress else 1f
                         )
                     },
                     highlightOverride = {
                         val progress = dampedDragAnimation.pressProgress
-                        Highlight.Default.copy(alpha = progress * if (useOfficialGlassParameters) officialHighlightAlpha else 0.45f)
+                        Highlight.Default.copy(alpha = progress * if (crystalDock) 0f else if (useOfficialGlassParameters) officialHighlightAlpha else 0.45f)
                     },
                     shadowOverride = if (indicatorShadowEnabled) {
                         {
                             val progress = dampedDragAnimation.pressProgress
-                            Shadow(alpha = progress * if (useOfficialGlassParameters) officialShadowAlpha else 1f)
+                            Shadow(alpha = progress * if (useOfficialGlassParameters && !crystalDock) officialShadowAlpha else 1f)
                         }
                     } else null,
-                    innerShadowOverride = if (indicatorInnerShadowEnabled) {
+                    innerShadowOverride = if (indicatorInnerShadowEnabled && !crystalDock) {
                         {
                             val progress = dampedDragAnimation.pressProgress
                             InnerShadow(
@@ -450,30 +471,50 @@ fun LiquidBottomTabs(
                         }
                     } else null,
                     additionalLayerBlock = {
-                        scaleX = dampedDragAnimation.scaleX
-                        scaleY = dampedDragAnimation.scaleY
+                        val progress = dampedDragAnimation.pressProgress
+                        val widthPx = size.width.coerceAtLeast(1f)
+                        val heightPx = size.height.coerceAtLeast(1f)
+                        val overflowScaleX = 1f + (indicatorWidthOverflow.toPx() / widthPx) * progress
+                        val overflowScaleY = 1f + (indicatorHeightOverflow.toPx() / heightPx) * progress
+                        scaleX = dampedDragAnimation.scaleX * overflowScaleX
+                        scaleY = dampedDragAnimation.scaleY * overflowScaleY
                         val velocity = dampedDragAnimation.velocity / 10f
                         scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
                         scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
                     },
                     onDrawSurface = {
                         val progress = dampedDragAnimation.pressProgress
+                        val themeBlend = themeBlendState.value
                         val neutralAlpha = if (useOfficialGlassParameters) 0.1f else 0.07f
                         drawRect(
                             Color.White.copy(alpha = neutralAlpha),
                             alpha = (1f - themeBlend) * (1f - progress)
                         )
                         drawRect(
-                            Color.Black.copy(alpha = neutralAlpha),
+                            Color.Black.copy(alpha = if (crystalDock) .06f else neutralAlpha),
                             alpha = themeBlend * (1f - progress)
                         )
                         drawRect(Color.Black.copy(alpha = 0.03f * progress))
-                    }
+                    },
+                    onDrawFront = if (crystalDock) ({
+                        val press = dampedDragAnimation.pressProgress.coerceIn(0f, 1f)
+                        if (press > 0f) drawSliderEdge(1.2.dp.toPx(), lerpColor(Color.Gray, Color.White, themeBlendState.value), press)
+                    }) else null
                 )
-                .height(indicatorHeight + indicatorHeightOverflow * dampedDragAnimation.pressProgress)
-                .then(
-                    Modifier.width(with(density) { tabWidth.toDp() } + indicatorWidthOverflow * dampedDragAnimation.pressProgress)
-                )
+                .height(indicatorHeight)
+                .width(with(density) { tabWidth.toDp() })
         )
     }
+}
+
+private fun DrawScope.drawSliderEdge(strokeWidth: Float, color: Color, alpha: Float) {
+    val inset = strokeWidth / 2f
+    val inner = Size((size.width - strokeWidth).coerceAtLeast(0f), (size.height - strokeWidth).coerceAtLeast(0f))
+    drawRoundRect(
+        color = color.copy(alpha = alpha),
+        topLeft = Offset(inset, inset),
+        size = inner,
+        cornerRadius = CornerRadius(inner.minDimension / 2f),
+        style = Stroke(strokeWidth)
+    )
 }

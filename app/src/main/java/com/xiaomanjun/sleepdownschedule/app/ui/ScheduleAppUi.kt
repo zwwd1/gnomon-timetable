@@ -35,7 +35,6 @@ import com.xiaomanjun.sleepdownschedule.feature.importing.shiguang.ShiguangWareh
 import com.xiaomanjun.sleepdownschedule.feature.importing.shiguang.describeAdapterRefresh
 import com.xiaomanjun.sleepdownschedule.feature.importing.shiguang.uninstallShiguangRuntime
 
-import com.xiaomanjun.sleepdownschedule.core.identity.AppDistribution
 import com.xiaomanjun.sleepdownschedule.core.identity.currentIconResId
 import com.xiaomanjun.sleepdownschedule.feature.backup.*
 import com.xiaomanjun.sleepdownschedule.feature.update.*
@@ -78,7 +77,6 @@ import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import android.view.HapticFeedbackConstants
-import android.view.WindowInsetsController
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
@@ -143,6 +141,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
@@ -207,7 +206,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.AppIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
@@ -229,6 +228,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -408,23 +408,7 @@ import kotlin.math.roundToInt
 
 private fun performButtonHaptic(view: android.view.View) {
     if (cn.scvtc.campus.AppExperiencePreferences.get(view.context).state.value.haptics)
-        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-}
-
-private fun android.view.Window.setStatusBarDarkIcons(darkIcons: Boolean) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        insetsController?.setSystemBarsAppearance(
-            if (darkIcons) WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0,
-            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-        )
-    } else {
-        @Suppress("DEPRECATION")
-        decorView.systemUiVisibility = if (darkIcons) {
-            decorView.systemUiVisibility or android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-        } else {
-            decorView.systemUiVisibility and android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-        }
-    }
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
 }
 
 sealed interface Screen {
@@ -448,7 +432,6 @@ internal fun HomeStartMode.toHomeMode(): HomeMode = when (this) {
     HomeStartMode.WEEK -> HomeMode.Week
 }
 enum class SettingsSection { Schedule, Notifications }
-enum class SettingsPage { Root, General, LiquidGlass, Widgets, AiImport, DayAgent, Schedule, AutoRefreshSchedule, Notifications, ScheduleManager, BackupRestore, BackupPreview, About, Changelog, Donate, PrivacyPolicy, Updates, TimetableImport, TimetableExport, ProjectWeb }
 
 /** Matches the navigation motion used by the bundled Miuix system-style navigator. */
 private class MiuixSettingsNavigationEasing(
@@ -516,17 +499,16 @@ private fun SettingsPage.title(): String = when (this) {
     SettingsPage.AiImport -> "AI 设置"
     SettingsPage.DayAgent -> "AI助理"
     SettingsPage.Schedule -> "课表详细设置"
-    SettingsPage.AutoRefreshSchedule -> "自动刷新课表"
+    SettingsPage.AutoRefreshSchedule -> "学校教务与同步"
     SettingsPage.Notifications -> "通知设置"
     SettingsPage.ScheduleManager -> "课表设置"
-    SettingsPage.BackupRestore -> "数据管理"
+    SettingsPage.BackupRestore -> "数据管理与备份"
     SettingsPage.TimetableImport -> "课表导入"
     SettingsPage.TimetableExport -> "课表导出"
     SettingsPage.ProjectWeb -> "项目页面"
     SettingsPage.Updates -> "更新设置"
     SettingsPage.BackupPreview -> "恢复预览"
-    SettingsPage.About -> "关于应用"
-    SettingsPage.Changelog -> "关于应用"
+    SettingsPage.About, SettingsPage.Changelog -> "关于与更新"
     SettingsPage.Donate -> "捐赠支持"
 	SettingsPage.PrivacyPolicy -> "隐私政策"
 }
@@ -536,29 +518,12 @@ internal fun SettingsPage.usesPersistentCenteredSettingsTitle(): Boolean = when 
     SettingsPage.Widgets,
     SettingsPage.AutoRefreshSchedule,
     SettingsPage.About,
-	SettingsPage.Changelog,
-	SettingsPage.PrivacyPolicy -> true
+    SettingsPage.Changelog,
+    SettingsPage.PrivacyPolicy,
+    SettingsPage.ProjectWeb -> true
     else -> false
 }
 
-internal data class TabletSettingsNavigationState(
-    val rootPage: SettingsPage = SettingsPage.General,
-    val detailPages: List<SettingsPage> = emptyList()
-) {
-    val displayedPage: SettingsPage
-        get() = detailPages.lastOrNull() ?: rootPage
-
-    fun selectRoot(page: SettingsPage): TabletSettingsNavigationState = copy(
-        rootPage = page.takeUnless { it == SettingsPage.Root } ?: SettingsPage.General,
-        detailPages = emptyList()
-    )
-
-    fun pushDetail(page: SettingsPage): TabletSettingsNavigationState =
-        if (page == displayedPage) this else copy(detailPages = detailPages + page)
-
-    fun popDetail(): TabletSettingsNavigationState =
-        if (detailPages.isEmpty()) this else copy(detailPages = detailPages.dropLast(1))
-}
 
 private val TabletSettingsNavigationStateSaver = listSaver<TabletSettingsNavigationState, String>(
     save = { state -> listOf(state.rootPage.name) + state.detailPages.map(SettingsPage::name) },
@@ -570,7 +535,8 @@ private val TabletSettingsNavigationStateSaver = listSaver<TabletSettingsNavigat
         val details = names.drop(1).mapNotNull { name ->
             runCatching { SettingsPage.valueOf(name) }.getOrNull()
         }
-        TabletSettingsNavigationState(rootPage = root, detailPages = details)
+        val navigation = TabletSettingsNavigationState().selectRoot(root)
+        navigation.copy(detailPages = navigation.detailPages + details)
     }
 )
 
@@ -709,7 +675,7 @@ private suspend fun captureDetailMorphWindowSnapshot(
 internal val LocalEditingCourseId = compositionLocalOf<Long?> { null }
 internal val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
 @Volatile
-internal var hideFromRecentsEnabled = false
+internal var hideFromRecentsEnabled = true
 
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
@@ -717,9 +683,6 @@ fun CourseScheduleAppUi(
     viewModel: ScheduleViewModel,
     externalIcsUri: Uri? = null,
     onExternalIcsConsumed: (Uri) -> Unit = {},
-    onStartupContentReady: () -> Unit = {},
-    showSchoolConnection: Boolean = false,
-    onSchoolConnectionChoice: (Boolean) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val allSchedulesState by viewModel.allSchedulesState.collectAsStateWithLifecycle()
@@ -900,7 +863,7 @@ fun CourseScheduleAppUi(
                         ?.let { "课程冲突，请换个位置" }
                 }
             },
-            save = { candidate, result -> viewModel.copyCourses(listOf(candidate), result); Unit }
+            save = { candidate, result -> viewModel.copyCourses(listOf(candidate), result) }
         )
     }
     val homeMenuDestinationMotionState = rememberHomeMenuDestinationMotionState()
@@ -1122,8 +1085,14 @@ fun CourseScheduleAppUi(
     LaunchedEffect(rootExperience.dock) {
         if (screen.destinationId() !in rootExperience.dock) screen = rootScreen(rootExperience.dock.first())
     }
-    BackHandler(enabled = screen !is Screen.Home && !settingsExitInterceptionRequired) {
-        if ("courses" in rootExperience.dock) screen = Screen.Home else context.findActivity()?.finish()
+    val tabBackGesture = predictiveOverlayBack(
+        active = screen !is Screen.Home && !settingsExitInterceptionRequired
+    ) {
+        when {
+            screen is Screen.Grades && "grades" !in rootExperience.dock -> screen = Screen.Config
+            "courses" in rootExperience.dock -> screen = Screen.Home
+            else -> context.findActivity()?.finish()
+        }
     }
     BackHandler(enabled = screen is Screen.Config && settingsExitInterceptionRequired) {
         requestSettingsExit { context.findActivity()?.finish() }
@@ -1266,59 +1235,6 @@ fun CourseScheduleAppUi(
         destinationCollapseHandedOff = false
         homeMenuDestinationRequest = request
     }
-    val currentVersionName = remember(context) {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
-        }.getOrDefault("1.0")
-    }
-    var automaticUpdateDialog by remember { mutableStateOf<SettingsUpdateDialog?>(null) }
-    var automaticDownloadedUpdate by remember { mutableStateOf<java.io.File?>(null) }
-    val automaticInstallPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        val apk = automaticDownloadedUpdate
-        if (apk != null && GiteeAppUpdater.canRequestPackageInstalls(context)) {
-            runCatching { GiteeAppUpdater.launchInstaller(context, apk) }
-                .onFailure { automaticUpdateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
-        }
-    }
-    fun downloadAutomaticUpdate(release: GiteeReleaseInfo) {
-        if (release.apkUrl == null) {
-            automaticUpdateDialog = SettingsUpdateDialog.NoApk(release)
-            return
-        }
-        automaticUpdateDialog = SettingsUpdateDialog.Downloading(release)
-        appScope.launch {
-            GiteeAppUpdater.downloadApk(context, release).fold(
-                onSuccess = { apk ->
-                    automaticDownloadedUpdate = apk
-                    if (GiteeAppUpdater.canRequestPackageInstalls(context)) {
-                        runCatching { GiteeAppUpdater.launchInstaller(context, apk) }
-                            .onSuccess { automaticUpdateDialog = null }
-                            .onFailure { automaticUpdateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
-                    } else {
-                        automaticUpdateDialog = SettingsUpdateDialog.InstallPermissionRequired
-                    }
-                },
-                onFailure = { automaticUpdateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
-            )
-        }
-    }
-    val updateLifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
-    LaunchedEffect(state.loaded, state.config.autoCheckUpdates, currentVersionName, updateLifecycleState, showSchoolConnection) {
-        if (!state.loaded) return@LaunchedEffect
-        if (!updateLifecycleState.isAtLeast(Lifecycle.State.RESUMED) || showSchoolConnection) return@LaunchedEffect
-        if (!AppDistribution.supportsSelfUpdate) return@LaunchedEffect
-        GiteeAppUpdater.restoreCachedStatus(context, currentVersionName)
-        if (!state.config.autoCheckUpdates || !GiteeAppUpdater.shouldRunAutomaticCheck(context)) return@LaunchedEffect
-        kotlinx.coroutines.delay(700)
-        GiteeAppUpdater.checkForUpdate(context, currentVersionName).onSuccess { result ->
-            GiteeAppUpdater.recordCheckResult(context, result)
-            if (result is GiteeUpdateCheckResult.UpdateAvailable && GiteeAppUpdater.remindersEnabled(context)) {
-                automaticUpdateDialog = SettingsUpdateDialog.Available(result.release)
-            }
-        }
-    }
     val wallpaperImages by rememberHomeWallpaperImages(visualState.config)
     val homeWallpaperRecordKey = remember { mutableStateOf<Any?>(null) }
     val updateHomeWallpaperRecordKey: (Any?) -> Unit = remember {
@@ -1338,29 +1254,21 @@ fun CourseScheduleAppUi(
         )
     }
     val appDarkTheme = appUsesDarkTheme(visualState.config)
-    val statusBarWallpaperLuminance = remember(homeReadabilityContext) {
-        homeStatusBarWallpaperLuminance(homeReadabilityContext)
+    val statusBarHeightPx = with(density) { homeAdaptiveMetrics.safeTop.toPx() }
+    val statusBarWallpaperLuminance = remember(homeReadabilityContext, statusBarHeightPx) {
+        homeStatusBarWallpaperLuminance(homeReadabilityContext, statusBarHeightPx)
     }
     var homeStatusBarDarkIcons by remember { mutableStateOf(!appDarkTheme) }
     LaunchedEffect(statusBarWallpaperLuminance, appDarkTheme) {
         homeStatusBarDarkIcons = statusBarWallpaperLuminance?.let { luminance ->
             // A small dead band prevents icon polarity from flickering while brightness is dragged.
-            if (homeStatusBarDarkIcons) luminance >= 0.46f else luminance >= 0.56f
+            if (homeStatusBarDarkIcons) luminance >= 0.16f else luminance >= 0.22f
         } ?: !appDarkTheme
-    }
-    LaunchedEffect(screen, homeStatusBarDarkIcons, appDarkTheme, context, homeAssistant.visible) {
-        val window = context.findActivity()?.window ?: return@LaunchedEffect
-        window.setStatusBarDarkIcons(
-            darkIcons = if (screen is Screen.Home && homeAssistant.visible) false
-                else if (screen is Screen.Home) homeStatusBarDarkIcons else !appDarkTheme
-        )
     }
     val expectedWallpaperRenderKey = homeWallpaperRenderKey(
         visualState.config,
         appUsesDarkTheme(visualState.config)
     )
-    val wallpaperLoadFinished = !visualState.config.hasAnyWallpaper() ||
-        wallpaperImages.renderKey == expectedWallpaperRenderKey
     val noWallpaperResolved =
         visualState.config.defaultWallpaperStyle == DefaultWallpaperStyle.NONE &&
             wallpaperImages.renderKey == expectedWallpaperRenderKey &&
@@ -1372,27 +1280,15 @@ fun CourseScheduleAppUi(
             personalizationPreviewState.clear(PersonalizeWallpaperBlurSlider)
         }
     }
-    val latestOnStartupContentReady = rememberUpdatedState(onStartupContentReady)
-    var startupContentReported by remember { mutableStateOf(false) }
     val latestVisualState = rememberUpdatedState(visualState)
     val latestWallpaperImages = rememberUpdatedState(wallpaperImages)
     val latestAllSchedulesState = rememberUpdatedState(allSchedulesState)
     val startupPhase = StartupPhase.FullQuality
-    LaunchedEffect(state.loaded, wallpaperLoadFinished) {
-        if (!state.loaded || !wallpaperLoadFinished) return@LaunchedEffect
-        // Release the first-draw gate only after the wallpaper and stationary home share a frame.
-        withFrameNanos { }
-        if (!startupContentReported) {
-            startupContentReported = true
-            latestOnStartupContentReady.value()
-        }
-    }
     LaunchedEffect(
         state.loaded,
         startupPhase,
         screen,
         homeDialogVisible,
-        automaticUpdateDialog,
         courseEditorRequest,
         remoteConfigState.bootstrap?.ai?.configVersion,
         remoteConfigState.bootstrap?.ai?.enabled
@@ -1402,7 +1298,6 @@ fun CourseScheduleAppUi(
             startupPhase == StartupPhase.FullQuality &&
             screen is Screen.Home &&
             !homeDialogVisible &&
-            automaticUpdateDialog == null &&
             courseEditorRequest == null &&
             remoteExperience.agreement == null &&
             remoteExperience.notice == null &&
@@ -1702,7 +1597,7 @@ fun CourseScheduleAppUi(
     val currentHomeCaptureFrameKey = rememberUpdatedState(homeCaptureFrameKey)
     val homeGlassMotionKey = remember(rootPageMotion, homeModeMotion) {
         derivedStateOf {
-            Triple(currentHomeCaptureFrameKey.value, rootPageMotion.sampleKey, homeModeMotion.sampleKey)
+            Triple(currentHomeCaptureFrameKey.value, rootPageMotion.progress, homeModeMotion.progress)
         }
     }
     // Observe page movement in glass draw nodes, even when their layout coordinate object is reused.
@@ -2086,7 +1981,7 @@ fun CourseScheduleAppUi(
             }
         }
     })
-    BackHandler(enabled = pickerState.overlayVisible) {
+    val pickerBackGesture = predictiveOverlayBack(pickerState.phase is CustomizeUiState.Picker) {
         latestPickerBackAction()
     }
     var returnHomeWeekRequest by remember { mutableIntStateOf(0) }
@@ -2101,8 +1996,10 @@ fun CourseScheduleAppUi(
         }
     }
 
-    LaunchedEffect(state.config.hideFromRecents) {
+    LaunchedEffect(state.loaded, state.config.hideFromRecents) {
+        if (!state.loaded) return@LaunchedEffect
         hideFromRecentsEnabled = state.config.hideFromRecents
+        com.xiaomanjun.sleepdownschedule.app.config.DeviceExperience.setHideRecents(state.config.hideFromRecents)
     }
 
     var initialLifecycleStartSeen by remember {
@@ -2173,6 +2070,18 @@ fun CourseScheduleAppUi(
         visualState.config.courseCardGlassEnabled && visualState.config.hasAnyWallpaper() &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val useSharedCourseBackdrop = sharedCourseBackdropExpected && wallpaperImages.source != null
+    val setStatusBarLightIcons = com.xiaomanjun.sleepdownschedule.LocalStatusBarLightIconsOverride.current
+    SideEffect {
+        setStatusBarLightIcons?.invoke(when {
+            screen !is Screen.Home -> null
+            homeAssistant.visible -> false
+            visualState.loaded && wallpaperImages.source != null -> homeStatusBarDarkIcons
+            else -> null
+        })
+    }
+    DisposableEffect(setStatusBarLightIcons) {
+        onDispose { setStatusBarLightIcons?.invoke(null) }
+    }
     lateinit var handleHomeAgentAction: AgentActionHandler
     handleHomeAgentAction = {
         plan: AgentPlan,
@@ -2323,12 +2232,6 @@ fun CourseScheduleAppUi(
             }),
         popupHost = {
             Box(Modifier.fillMaxSize()) {
-                if(showSchoolConnection) cn.scvtc.campus.SchoolUsageGuide(
-                    config = visualState.config,
-                    backdrop = centeredDialogSceneBackdrop,
-                    onDismiss = { onSchoolConnectionChoice(false) },
-                    onConnect = { onSchoolConnectionChoice(true) }
-                )
                 HomeAssistantHost(
                     controller = homeAssistant,
                     state = state,
@@ -2463,8 +2366,14 @@ fun CourseScheduleAppUi(
                 // Keep the detailed-settings source frame live while the quick sheet animates.
                 // The detailed-settings handoff needs consecutive fully composed source and
                 // clean-background frames, as in the 1.1.5 implementation.
+                val needsDetailSnapshotSurface =
+                    homeAnchoredMorphState.phase != HomeAnchoredOverlayPhase.Idle ||
+                        homeMenuDestinationMotionState.phase != HomeAnchoredOverlayPhase.Idle ||
+                        detailPopupCaptureActive ||
+                        recordCleanFrame
                 val shouldRecordStableDetailFrame =
-                    detailMorphState is DetailMorphState.Idle &&
+                    needsDetailSnapshotSurface &&
+                        detailMorphState is DetailMorphState.Idle &&
                         !rootPageMotion.moving && !homeModeMotion.moving &&
                         !courseEditorOwnsFrame &&
                         (
@@ -2540,7 +2449,8 @@ fun CourseScheduleAppUi(
                     val freeze = useFrozenHomeMorphBlur()
                     // A moving pair of pages is not a stable overlay source. Recording it on
                     // the switch's first frame adds a full tree traversal to page construction.
-                    val needsCapture = !rootPageMotion.moving && !homeModeMotion.moving &&
+                    val needsCapture = screen is Screen.Home &&
+                        !rootPageMotion.moving && !homeModeMotion.moving &&
                         lastRecordedHomeFrameKey.get() != homeCaptureFrameKey
                     screenGraphicsLayer.alpha = 1f
                     if (needsCapture) {
@@ -2604,6 +2514,8 @@ fun CourseScheduleAppUi(
                             HomeTopGradientBlur(
                                 config = visualState.config,
                                 backdrop = chromeBackdrop,
+                                wallpaperVisible = wallpaperImages.source != null,
+                                previewState = personalizationPreviewState,
                                 height = if (
                                     homeMode == HomeMode.Week &&
                                     weekViewStyle == WeekViewStyle.BOUNDLESS
@@ -2693,22 +2605,18 @@ fun CourseScheduleAppUi(
                 modifier = Modifier
                     .fillMaxSize()
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .glassBackdropProducer(backgroundBackdrop, recordKey = {
-                            if (rootPageMotion.retains(false) && visualState.loaded && wallpaperImages.source != null) {
-                                homeWallpaperRecordKey.value?.let { imageKey ->
-                                    listOf(imageKey, personalizationPreviewState.wallpaperBrightness
-                                        ?: visualState.config.wallpaperBrightness, rootPageMotion.pageSampleKey)
-                                }
-                            } else null
-                        })
-                        .background(ComposeColor.Black)
-                ) {
-                    if (rootPageMotion.retains(false)) {
-                        Box(Modifier.fillMaxSize().homeSwitchLayer(rootPageMotion, secondary = false,
-                            pageClip = HomeSwitchClip.Page)) {
+                Box(Modifier.fillMaxSize().background(ComposeColor.Black)) {
+                    if (rootPageMotion.retains(false)) Box(
+                        Modifier.fillMaxSize()
+                            .homeSwitchLayer(rootPageMotion, secondary = false, pageClip = HomeSwitchClip.Page)
+                            .glassBackdropProducer(backgroundBackdrop, recordKey = {
+                                homeWallpaperRecordKey.value?.takeIf { visualState.loaded && wallpaperImages.source != null }
+                                    ?.let { imageKey ->
+                                        listOf(imageKey, personalizationPreviewState.wallpaperBrightness
+                                            ?: visualState.config.wallpaperBrightness)
+                                    }
+                            })
+                    ) {
                         if (!visualState.loaded) {
                             HomeBackdropFallback(
                                 noWallpaper = !visualState.config.hasAnyWallpaper()
@@ -2730,12 +2638,6 @@ fun CourseScheduleAppUi(
                                 HomeBackdropFallback(noWallpaper = noWallpaperResolved)
                             }
                         }
-                        }
-                    }
-                    if (rootPageMotion.retains(true)) {
-                        Box(Modifier.fillMaxSize()
-                            .homeSwitchLayer(rootPageMotion, secondary = true, pageClip = HomeSwitchClip.Page)
-                            .background(settingsPageBackground(settingsVisualConfig(state.config))))
                     }
                 }
                 /*
@@ -2757,16 +2659,28 @@ fun CourseScheduleAppUi(
                 }
                 if (useSharedCourseBackdrop) {
                     Box(Modifier.fillMaxSize().then(sharedCourseBackdrop.preRenderModifier {
-                        // Include the corners: they follow the tail after the faster page lands.
                         homeWallpaperRecordKey.value?.let { imageKey ->
                             listOf(imageKey, personalizationPreviewState.wallpaperBrightness
-                                ?: visualState.config.wallpaperBrightness, rootPageMotion.pageSampleKey)
+                                ?: visualState.config.wallpaperBrightness)
                         }
                     }))
                 }
+                val destinationTransition = updateTransition(screen, label = "root-destination")
+                val contentBackdropRecordKey = remember(rootPageMotion, homeModeMotion, destinationTransition) {
+                    {
+                        // Returning null records the settled frame and resumes live scroll sampling.
+                        Unit.takeIf {
+                            rootPageMotion.moving || homeModeMotion.moving || destinationTransition.isRunning ||
+                                destinationTransition.currentState != destinationTransition.targetState
+                        }
+                    }
+                }
                 val contentModifier = Modifier
                     .fillMaxSize()
-                    .glassBackdropProducer(contentBackdrop)
+                    .glassBackdropProducer(
+                        contentBackdrop,
+                        recordKey = contentBackdropRecordKey
+                    )
                 Column(modifier = contentModifier) {
                     if (screen !is Screen.Home) {
                         message?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
@@ -2859,22 +2773,42 @@ fun CourseScheduleAppUi(
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             )
                         }
-                        HomeSwitchPane(rootPageMotion, secondary = true, modifier = Modifier.fillMaxSize(),
-                            pageClip = HomeSwitchClip.Page, retainContent = true) {
-                          com.xiaomanjun.sleepdownschedule.feature.home.RootDestinationPane(screen is Screen.Grades) {
-                            cn.scvtc.campus.AcademicContent(state.config, backgroundBackdrop)
+                        HomeSwitchPane(
+                            rootPageMotion,
+                            secondary = true,
+                            modifier = Modifier.fillMaxSize(),
+                            pageClip = HomeSwitchClip.Page,
+                            retainContent = true
+                        ) {
+                          val settingsBackdrop = rememberGlassLayerBackdrop(
+                              domain = GlassBackdropDomain.Background,
+                              providerId = "settings-background"
+                          )
+                          val settingsColor = settingsPageBackground(settingsVisualConfig(state.config))
+                          Box(Modifier.fillMaxSize().then(tabBackGesture)) {
+                          Box(Modifier.matchParentSize()
+                              .glassBackdropProducer(settingsBackdrop, recordKey = { settingsColor })
+                              .background(settingsColor))
+                          com.xiaomanjun.sleepdownschedule.feature.home.RootDestinationPane(
+                              destinationTransition, Screen.Grades
+                          ) {
+                            cn.scvtc.campus.AcademicContent(state.config, settingsBackdrop)
                           }
-                          com.xiaomanjun.sleepdownschedule.feature.home.RootDestinationPane(screen is Screen.Sync) {
+                          com.xiaomanjun.sleepdownschedule.feature.home.RootDestinationPane(
+                              destinationTransition, Screen.Sync
+                          ) {
                             GlassMiuixSettingsTheme(settingsVisualConfig(state.config)) {
-                            AutoRefreshScheduleSettingsScreen(state, backgroundBackdrop, rootPage = true)
+                            AutoRefreshScheduleSettingsScreen(state, settingsBackdrop, rootPage = true)
                             }
                           }
-                          com.xiaomanjun.sleepdownschedule.feature.home.RootDestinationPane(screen is Screen.Config) {
+                          com.xiaomanjun.sleepdownschedule.feature.home.RootDestinationPane(
+                              destinationTransition, Screen.Config
+                          ) {
                             rootPageStateHolder.SaveableStateProvider("settings") {
                                 SettingsScreen(
                                         page = SettingsPage.Root,
                                         state = state,
-                                        backdrop = backgroundBackdrop,
+                                        backdrop = settingsBackdrop,
                                         onPageChange = {
                                             val intent = Intent(context, SettingsDetailActivity::class.java)
                                                 .putExtra(SettingsDetailPageExtra, it.name)
@@ -2904,12 +2838,14 @@ fun CourseScheduleAppUi(
                             }
                         }
                           }
+                          }
                     }
                 }
             if (screen !is Screen.Home) {
                 showScheduleEntryPill = false
                 if (pickerState.phase is CustomizeUiState.ShowingEntryButton) pickerState.phase = CustomizeUiState.Home
             }
+            ClassEndSparkles(state, screen is Screen.Home && !homeAssistant.visible)
             run {
                 DockEntranceContainer(
                     phase = startupPhase,
@@ -3062,7 +2998,7 @@ fun CourseScheduleAppUi(
             },
             // Capture the complete manager (cards, title, indicators and actions) in a producer
             // that does not contain the later quick-settings sheet consumer.
-            modifier = Modifier.glassBackdropProducer(pickerSceneBackdrop)
+            modifier = Modifier.then(pickerBackGesture).glassBackdropProducer(pickerSceneBackdrop)
         )
     }
     } // end frozen background locals
@@ -3259,13 +3195,13 @@ fun CourseScheduleAppUi(
     }
     val homeAddActions = remember {
         listOf(
-            AddMenuAction(R.drawable.ic_add_course, "添加单节课") {
+            AddMenuAction(R.drawable.ic_add_course, "手动添加一节课") {
                 latestOpenHomeMenuDestination.value(HomeMenuDestinationKind.AddCourse)
             },
-            AddMenuAction(R.drawable.ic_ai_import, "手动导入课表") {
+            AddMenuAction(R.drawable.ic_ai_import, "从文件或文本导入") {
                 latestOpenHomeMenuDestination.value(HomeMenuDestinationKind.ManualImport)
             },
-            AddMenuAction(R.drawable.ic_school_import, "教务系统导入") {
+            AddMenuAction(R.drawable.ic_school_import, "从学校教务导入") {
                 latestOpenEduSchoolSelect.value()
             },
             AddMenuAction(R.drawable.ic_courses, "课程管理") {
@@ -3355,14 +3291,27 @@ fun CourseScheduleAppUi(
         onSourceFollowThrough = { rect -> latestSourceFollowThrough.value(rect) },
         suppressClose = destinationOwnsButtonReturn,
         personalizePreviewProgress = personalizationPreviewProgress,
+        personalizePreview = { previewModifier ->
+            Box(previewModifier.clip(RoundedRectangle(19.dp)).background(MaterialTheme.colorScheme.surface)
+                .semantics { contentDescription = "实时课表预览" }.drawWithContent {
+                    val frame = screenGraphicsLayer.size
+                    if (frame.width > 0 && frame.height > 0) {
+                        val scale = minOf(size.width / frame.width, size.height / frame.height)
+                        withTransform({
+                            translate((size.width - frame.width * scale) / 2f, (size.height - frame.height * scale) / 2f)
+                            scale(scale, scale, Offset.Zero)
+                        }) { drawLayer(screenGraphicsLayer) }
+                    }
+                })
+        },
         sourceContent = { kind, sourceModifier ->
             HomeIconButtonVisual(
                 backdrop = homeAnchoredOverlayBackdrop,
                 config = state.config,
                 iconRes = if (kind == HomeAnchoredOverlayKind.Personalize) {
-                    R.drawable.ic_edit
-                } else {
                     R.drawable.ic_more_horizontal
+                } else {
+                    R.drawable.ic_edit
                 },
                 contentDescription = if (kind == HomeAnchoredOverlayKind.Personalize) {
                     "benchmark_personalize_button"
@@ -3381,6 +3330,9 @@ fun CourseScheduleAppUi(
                     homeAnchoredMorphState.phase == HomeAnchoredOverlayPhase.Open,
                 state = pendingVisualState,
                 backdrop = homeAnchoredOverlayBackdrop,
+                previewWeek = homeDisplayWeek,
+                showMiniature = homeAdaptiveMetrics.isLargeScreen,
+                onClose = { homeAnchoredOverlayRequest = null },
                 mode = homeMode,
                 weekCardHeightScale = weekCardHeightScale,
                 weekCardHeightScaleFloor = weekCardHeightScaleFloor,
@@ -3459,8 +3411,8 @@ fun CourseScheduleAppUi(
             HomeIconButtonVisual(
                 backdrop = homeAnchoredOverlayBackdrop,
                 config = state.config,
-                iconRes = R.drawable.ic_more_horizontal,
-                contentDescription = "添加菜单",
+                iconRes = R.drawable.ic_edit,
+                contentDescription = "课表操作",
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -3652,11 +3604,12 @@ fun CourseScheduleAppUi(
                         rootSize = homeReadabilityRootSize
                     )
                     val layeredSnapshot = if (windowSnapshot == null) {
-                        val sourceUnderlaySnapshot = runCatching {
-                            detailScreenGraphicsLayer.toImageBitmap().asAndroidBitmap()
-                        }.getOrNull()
-                        val sourcePopupSnapshot = try {
-                            capturePopupFrame()
+                        val (sourceUnderlaySnapshot, sourcePopupSnapshot) = try {
+                            val popup = capturePopupFrame()
+                            val underlay = if (popup != null) runCatching {
+                                detailScreenGraphicsLayer.toImageBitmap().asAndroidBitmap()
+                            }.getOrNull() else null
+                            underlay to popup
                         } finally {
                             detailPopupCaptureActive = false
                         }
@@ -4143,7 +4096,8 @@ fun CourseScheduleAppUi(
                 }
             )
         } else {
-        Dialog(onDismissRequest = { dismissHomeDialog() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Dialog(onDismissRequest = { dismissHomeDialog() }, properties = DialogProperties(usePlatformDefaultWidth = false,
+            securePolicy = com.xiaomanjun.sleepdownschedule.app.config.secureDialogPolicy())) {
             if (dialog is HomeDialog.ImportSchedule) {
                 val dialogView = LocalView.current
                 DisposableEffect(dialogView) {
@@ -4325,39 +4279,6 @@ fun CourseScheduleAppUi(
         }
         }
 
-        SettingsUpdateDialogHost(
-            dialog = if (showSchoolConnection) null else automaticUpdateDialog,
-            backdrop = chromeBackdrop,
-            config = state.config,
-            onDismiss = { automaticUpdateDialog = null },
-            onRetry = {
-                automaticUpdateDialog = SettingsUpdateDialog.Checking
-                appScope.launch {
-                    val resultDialog = GiteeAppUpdater.checkForUpdate(context, currentVersionName).fold(
-                        onSuccess = { result ->
-                            GiteeAppUpdater.recordCheckResult(context, result)
-                            when (result) {
-                                is GiteeUpdateCheckResult.UpdateAvailable -> SettingsUpdateDialog.Available(result.release)
-                                is GiteeUpdateCheckResult.UpToDate -> SettingsUpdateDialog.UpToDate(result.release.tagName)
-                            }
-                        },
-                        onFailure = { SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
-                    )
-                    if (automaticUpdateDialog is SettingsUpdateDialog.Checking) automaticUpdateDialog = resultDialog
-                }
-            },
-            onDownload = ::downloadAutomaticUpdate,
-            onOpenRelease = { release ->
-                context.openInAppProjectPage(release.releaseUrl)
-            },
-            onOpenBackup = {
-                automaticUpdateDialog = null
-                screen = Screen.Config
-            },
-            onRequestInstallPermission = {
-                automaticInstallPermissionLauncher.launch(GiteeAppUpdater.unknownSourcesSettingsIntent(context))
-            }
-        )
 
     }
     }
@@ -4720,12 +4641,14 @@ private fun boundlessHomeTopGradientHeight(metrics: HomeAdaptiveMetrics, fontSca
     metrics.safeTop + homeTopBarHeight(fontScale) + BoundlessWeekHeaderRowHeight + 36.dp
 
 @Composable
-fun HomeTopGradientBlur(
+private fun HomeTopGradientBlur(
     config: ScheduleConfigEntity,
     backdrop: Backdrop?,
     modifier: Modifier = Modifier,
     height: Dp = HomeTopOverlayHeight,
-    fullBlurHeight: Dp = 0.dp
+    fullBlurHeight: Dp = 0.dp,
+    wallpaperVisible: Boolean = false,
+    previewState: PersonalizationPreviewState? = null
 ) {
     val lightGlass = glassUsesLightStyle(config)
     val tintColor = if (lightGlass) HomeLightGlassGradientColor else ComposeColor(0xFF111111)
@@ -4754,28 +4677,22 @@ fun HomeTopGradientBlur(
         // but the remainder dim (WallpaperToneOverlay) is kept outside the backdrop producers so
         // course cards stay bright. Re-apply that exact remainder inside the gradient zone so the
         // chrome does not read brighter ("发白") than the dimmed wallpaper around it.
-        val brightness = config.wallpaperBrightness.coerceIn(0.35f, 1f)
-        val totalDim = (1f - brightness).coerceIn(0f, 0.65f)
-        val samplingDim = wallpaperGlassSamplingDim(brightness)
-        val remainderDim = if (samplingDim >= 0.999f) {
-            0f
-        } else {
-            ((totalDim - samplingDim) / (1f - samplingDim)).coerceIn(0f, 0.65f)
-        }
-        if (remainderDim > 0.001f) {
-            val dimColor = ComposeColor.Black.copy(alpha = remainderDim)
+        if (wallpaperVisible) {
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(height)
-                    .drawBehind {
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0f to dimColor,
-                                0.85f to dimColor.copy(alpha = dimColor.alpha * 0.6f),
-                                1f to ComposeColor.Transparent
-                            )
+                    .drawWithCache {
+                        val dim = wallpaperDisplayRemainderDim(
+                            previewState?.wallpaperBrightness ?: config.wallpaperBrightness
                         )
+                        val dimColor = ComposeColor.Black.copy(alpha = dim)
+                        val brush = Brush.verticalGradient(
+                            0f to dimColor,
+                            0.85f to dimColor.copy(alpha = dim * 0.6f),
+                            1f to ComposeColor.Transparent
+                        )
+                        onDrawBehind { if (dim > 0.001f) drawRect(brush) }
                     }
             )
         }
@@ -4808,7 +4725,7 @@ internal fun AppTopBar(
     val adaptiveTopBarColor = LocalAdaptiveGlass.current.contentColor
     val homeTextColor = adaptiveTopBarColor
     if (screen is Screen.Home) {
-        val sync by cn.scvtc.campus.CampusSyncStatus.state.collectAsStateWithLifecycle()
+        val sync by cn.scvtc.campus.CampusSyncStatus.schedule.state.collectAsStateWithLifecycle()
         val refreshContext = LocalContext.current
         val refreshScope = rememberCoroutineScope()
         var refreshRequested by remember { mutableStateOf(false) }
@@ -4850,6 +4767,7 @@ internal fun AppTopBar(
                     afterScheduleTerm = afterScheduleTerm,
                     showReturnToCurrentWeekHint = homeMode == HomeMode.Week && homeDisplayWeek != effectiveCurrentWeek(state.config),
                     showWeather = homeMode == HomeMode.Week,
+                    statusContent = { UserActivityChip(state.config, backdrop, homeTextColor) },
                     onReturnCurrent = onReturnHomeToCurrentWeek
                 )
             }
@@ -4866,6 +4784,16 @@ internal fun AppTopBar(
                     backdrop = backdrop,
                     config = state.config,
                     iconRes = R.drawable.ic_edit,
+                    contentDescription = "课表操作",
+                    selected = false,
+                    visible = !addButtonHidden,
+                    onClick = onToggleAddMenu,
+                    onButtonPositioned = onAddButtonPositioned
+                )
+                HomeIconButton(
+                    backdrop = backdrop,
+                    config = state.config,
+                    iconRes = R.drawable.ic_more_horizontal,
                     contentDescription = "benchmark_personalize_button",
                     selected = false,
                     visible = activeHomeOverlay != HomeAnchoredOverlayKind.Personalize,
@@ -4875,29 +4803,16 @@ internal fun AppTopBar(
                 HomeIconButton(
                     backdrop = backdrop,
                     config = state.config,
-                    iconRes = R.drawable.ic_more_horizontal,
-                    contentDescription = "添加菜单",
-                    selected = false,
-                    visible = !addButtonHidden,
-                    onClick = onToggleAddMenu,
-                    onButtonPositioned = onAddButtonPositioned
-                )
-                HomeIconButton(
-                    backdrop = backdrop,
-                    config = state.config,
                     iconRes = R.drawable.ic_refresh,
                     contentDescription = if(sync.busy || refreshRequested) "正在同步课表" else "刷新课表",
-                    selected = false,
+                    selected = sync.busy || refreshRequested,
                     enabled = !sync.busy && !refreshRequested,
                     onClick = {
                         if(!sync.busy && !refreshRequested) {
                             refreshRequested = true
                             refreshScope.launch {
                                 try {
-                                    val profile = withContext(Dispatchers.IO) { AutoRefreshScheduleStore.load(refreshContext) }
-                                    if(profile?.schoolId == cn.scvtc.campus.ScvtcNativeBridge.SCHOOL)
-                                        withContext(Dispatchers.IO) { cn.scvtc.campus.ScvtcNativeBridge.sync(refreshContext, profile.username) }
-                                    else refreshContext.startActivity(Intent(refreshContext, cn.scvtc.campus.ScvtcLoginActivity::class.java))
+                                    refreshCampusSchedule(refreshContext)
                                 } finally { refreshRequested = false }
                             }
                         }
@@ -4924,28 +4839,7 @@ internal fun AppTopBar(
                 contentAlignment = Alignment.CenterStart
             ) {
                 Text(
-                    when (settingsPage) {
-                        SettingsPage.Root -> "个人中心"
-                        SettingsPage.General -> "应用偏好设置"
-                        SettingsPage.LiquidGlass -> "玻璃材质"
-                        SettingsPage.Widgets -> "小组件设置"
-                        SettingsPage.AiImport -> "AI 设置"
-                        SettingsPage.DayAgent -> "AI助理"
-                        SettingsPage.Schedule -> "课表详细设置"
-                        SettingsPage.AutoRefreshSchedule -> "自动刷新课表"
-                        SettingsPage.Notifications -> "通知设置"
-                        SettingsPage.ScheduleManager -> "课表设置"
-                        SettingsPage.BackupRestore -> "数据管理"
-                        SettingsPage.TimetableImport -> "课表导入"
-                        SettingsPage.TimetableExport -> "课表导出"
-                        SettingsPage.ProjectWeb -> "项目页面"
-                        SettingsPage.Updates -> "更新设置"
-                        SettingsPage.BackupPreview -> "恢复预览"
-                        SettingsPage.About -> "关于应用"
-                        SettingsPage.Changelog -> "关于应用"
-                        SettingsPage.Donate -> "捐赠支持"
-						SettingsPage.PrivacyPolicy -> "隐私政策"
-                    },
+                    settingsPage.title(),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = 28.sp
@@ -5012,9 +4906,14 @@ fun TopGlassIconButton(
     buttonHeight: Dp = 42.dp
 ) {
     val lightGlass = glassUsesLightStyle(config)
+    val haptic = LocalHapticFeedback.current
+    val hapticClick: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+        onClick()
+    }
     if (backdrop != null) {
         LiquidButton(
-            onClick = onClick,
+            onClick = hapticClick,
             backdrop = backdrop,
             modifier = modifier,
             height = buttonHeight,
@@ -5040,7 +4939,7 @@ fun TopGlassIconButton(
             backdrop = null,
             config = config,
             modifier = modifier,
-            onClick = onClick
+            onClick = hapticClick
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(painterResource(iconRes), contentDescription = contentDescription, modifier = Modifier.size(22.dp))
@@ -5236,6 +5135,28 @@ internal fun HomeIconButtonVisual(
     onClick: () -> Unit = {}
 ) {
     val adaptiveGlass = LocalAdaptiveGlass.current
+    val iconMotion = LocalIconMotion.current && LocalSleepDownMotionEnabled.current
+    val rotation = animateFloatAsState(
+        if (selected && iconRes == R.drawable.ic_refresh && iconMotion) 360f else 0f,
+        if (iconMotion) tween(600) else androidx.compose.animation.core.snap(),
+        label = "top-bar-icon-motion"
+    )
+    val iconModifier = Modifier.size(20.dp).graphicsLayer {
+        val press = if (iconMotion) pressSnapshot?.progress?.coerceIn(0f, 1f) ?: 0f else 0f
+        scaleX = 1f - .11f * press
+        scaleY = scaleX
+        rotationZ = when (iconRes) {
+            R.drawable.ic_refresh -> rotation.value
+            R.drawable.ic_edit -> -12f * press
+            R.drawable.ic_more_horizontal -> 0f
+            else -> 0f
+        }
+        when (iconRes) {
+            R.drawable.ic_arrow_back -> translationX = -2.dp.toPx() * press
+            R.drawable.ic_edit -> translationY = -2.dp.toPx() * press
+            R.drawable.ic_more_horizontal -> scaleX += .29f * press
+        }
+    }
     val lightGlass = adaptiveGlass.lightGlass
     val baseSurfaceColor = if (lightGlass) HomeLightGlassSurfaceColor else ComposeColor(0xFF121212)
     val buttonSurfaceColor = if (accentColor.isSpecified) {
@@ -5265,8 +5186,8 @@ internal fun HomeIconButtonVisual(
                 Icon(
                     painterResource(iconRes),
                     contentDescription = contentDescription,
-                    modifier = Modifier.size(20.dp),
-                    tint = adaptiveGlass.contentColor
+                    modifier = iconModifier,
+                    tint = if (selected) MaterialTheme.colorScheme.primary else adaptiveGlass.contentColor
                 )
             }
         }
@@ -5279,7 +5200,7 @@ internal fun HomeIconButtonVisual(
             onClick = if (isInteractive) onClick else ({})
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(painterResource(iconRes), contentDescription = contentDescription, modifier = Modifier.size(20.dp))
+                Icon(painterResource(iconRes), contentDescription = contentDescription, modifier = iconModifier)
             }
         }
     }
@@ -5380,12 +5301,19 @@ fun FloatingDock(
         else experience.dock.filter { it != "settings" } + currentId + "settings"
     }
     val selectedIndex=destinations.indexOf(currentId).coerceAtLeast(0)
-    val dockWidth by androidx.compose.animation.core.animateDpAsState((82*destinations.size).dp, tween(200), label="dock-width")
-    fun choose(id:String) { when(id) {
-        "courses"->onHome()
-        "settings"->onConfig()
-        "grades","sync"->onDestination(id)
-    } }
+    val motionEnabled = LocalSleepDownMotionEnabled.current
+    val dockHaptic = LocalHapticFeedback.current
+    val dockWidth by androidx.compose.animation.core.animateDpAsState(
+        (82 * destinations.size).dp, SleepDownMotion.surface(motionEnabled), label = "底栏宽度"
+    )
+    fun choose(id: String) {
+        if (id != currentId) dockHaptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        when (id) {
+            "courses" -> onHome()
+            "settings" -> onConfig()
+            "grades", "sync" -> onDestination(id)
+        }
+    }
     fun icon(id:String)=when(id){"settings"->R.drawable.ic_person_center;"grades"->R.drawable.ic_agent_overview;"sync"->R.drawable.ic_refresh;else->R.drawable.ic_timetable_dock}
     val lightGlass = if (selected is Screen.Home) {
         adaptiveGlass.lightGlass
@@ -5411,7 +5339,7 @@ fun FloatingDock(
         systemBottomPx = systemBottomPx
     )
     val bottomOffset = (bottomInset + 8.dp).coerceAtLeast(8.dp)
-    val dockTextColor by animateColorAsState(
+    val dockTextColorState = animateColorAsState(
         targetValue = if (selected is Screen.Home) {
             adaptiveGlass.contentColor
         } else if (appUsesDarkTheme(config)) {
@@ -5419,8 +5347,8 @@ fun FloatingDock(
         } else {
             ComposeColor.Black
         },
-        animationSpec = tween(220),
-        label = "FloatingDockContentTheme"
+        animationSpec = SleepDownMotion.surface(motionEnabled),
+        label = "底栏文字颜色"
     )
     val dockAlignment = when (config.dockAlignment) {
         DockAlignment.LEFT -> Alignment.BottomStart
@@ -5442,8 +5370,8 @@ fun FloatingDock(
         contentAlignment = dockAlignment
     ) {
         if (backdrop != null) {
-            CompositionLocalProvider(LocalContentColor provides dockTextColor) {
-                LiquidBottomTabs(
+            val dockPrimaryColor = MaterialTheme.colorScheme.primary
+            LiquidBottomTabs(
                     selectedTabIndex = { selectedIndex },
                     onTabSelected = { index -> destinations.getOrNull(index)?.let(::choose) },
                     backdrop = backdrop,
@@ -5452,31 +5380,58 @@ fun FloatingDock(
                     containerHeight = 54.dp,
                     indicatorHeight = 46.dp,
                     blurRadius = homeChromeBlur(1.3.dp, config),
-                    containerAlpha = homeChromeGlassSurfaceAlpha(lightGlass),
+                    containerAlpha = if (lightGlass) .22f else .24f,
                     lensHeight = 10.dp,
                     lensAmount = 40.dp,
-                    indicatorWidthOverflow = 8.dp,
-                    indicatorHeightOverflow = 4.dp,
-                    indicatorLensHeight = 12.dp,
-                    indicatorLensAmount = 17.dp,
+                    indicatorLensHeight = 10.dp,
+                    indicatorLensAmount = 14.dp,
                     officialHighlightAlpha = 0.07f,
                     officialShadowAlpha = 0.05f,
                     officialInnerShadowAlpha = 0.08f,
                     chromaticAberrationEnabled = true,
                     isLightThemeOverride = lightGlass,
                     lightContainerColor = HomeLightGlassSurfaceColor,
-                    lightAccentColor = HomeLightGlassSelectedAccentColor,
-                    useOfficialGlassParameters = true
+                    lightAccentColor = dockPrimaryColor,
+                    useOfficialGlassParameters = true,
+                    crystalDock = true
                 ) {
-                    destinations.forEach { id ->
-                        key(id) { LiquidBottomTab(onClick = {choose(id)}) {
-                            val selectedAmount by animateFloatAsState(if (id == currentId) 1f else 0f, tween(220), label = "dock-item-$id")
-                            CompositionLocalProvider(LocalContentColor provides androidx.compose.ui.graphics.lerp(dockTextColor, MaterialTheme.colorScheme.primary, selectedAmount)) {
-                                Box(Modifier.graphicsLayer { scaleX = 1f + .06f * selectedAmount; scaleY = scaleX }) {
-                                    DockTabContent(icon(id),cn.scvtc.campus.AppExperiencePreferences.destinations.getValue(id),iconSize=23.dp)
+                destinations.forEach { id ->
+                    key(id) {
+                        LiquidBottomTab(onClick = { choose(id) }) {
+                            val iconMotion = LocalIconMotion.current && motionEnabled
+                            val selectedAmount = animateFloatAsState(
+                                if (id == currentId) 1f else 0f,
+                                SleepDownMotion.control(iconMotion),
+                                label = "底栏选中状态"
+                            )
+                            val color = remember(dockTextColorState, dockPrimaryColor, selectedAmount) {
+                                androidx.compose.ui.graphics.ColorProducer {
+                                    androidx.compose.ui.graphics.lerp(
+                                        dockTextColorState.value,
+                                        dockPrimaryColor,
+                                        selectedAmount.value.coerceIn(0f, 1f)
+                                    )
                                 }
                             }
-                        } }
+                            DockTabContent(
+                                icon(id),
+                                cn.scvtc.campus.AppExperiencePreferences.destinations.getValue(id),
+                                color,
+                                iconModifier = Modifier.graphicsLayer {
+                                    val phase = selectedAmount.value
+                                    val wave = if (iconMotion) kotlin.math.sin(phase.coerceIn(0f, 1f) * kotlin.math.PI).toFloat() else 0f
+                                    val scale = 1f + .05f * phase + if (id == "settings") .07f * wave else 0f
+                                    scaleX = scale
+                                    scaleY = scale
+                                    when (id) {
+                                        "sync" -> rotationZ = phase * 360f
+                                        "grades" -> rotationZ = 14f * kotlin.math.sin(phase * kotlin.math.PI * 2).toFloat() * wave
+                                        "courses" -> rotationY = -16f * wave
+                                        "settings" -> translationY = -2.5.dp.toPx() * wave
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -5599,16 +5554,27 @@ fun DockBackdropContinuityPatch(config: ScheduleConfigEntity, modifier: Modifier
 }
 
 @Composable
-private fun DockTabContent(iconRes: Int, label: String, iconSize: Dp) {
+private fun DockTabContent(
+    iconRes: Int,
+    label: String,
+    color: androidx.compose.ui.graphics.ColorProducer,
+    iconModifier: Modifier = Modifier
+) {
+    val painter = painterResource(iconRes)
+    val tintOverride = LocalGlobalIconColor.current
     Column(
-        modifier = Modifier
-            .fillMaxHeight()
-            .background(ComposeColor.Transparent),
+        modifier = Modifier.fillMaxHeight(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
     ) {
-        Icon(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(iconSize))
-        Text(label, style = MaterialTheme.typography.labelSmall)
+        Box(iconModifier.size(23.dp).drawWithCache {
+            onDrawBehind {
+                with(painter) {
+                    draw(size, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(if (tintOverride.isSpecified) tintOverride else color()))
+                }
+            }
+        })
+        androidx.compose.foundation.text.BasicText(label, style = MaterialTheme.typography.labelSmall, color = color)
     }
 }
 
@@ -6363,6 +6329,9 @@ fun PersonalizePanel(
     rowEntranceActive: Boolean = true,
     state: AppState,
     backdrop: Backdrop?,
+    previewWeek: Int,
+    showMiniature: Boolean = true,
+    onClose: (() -> Unit)? = null,
     mode: HomeMode,
     weekCardHeightScale: Float,
     weekCardHeightScaleFloor: Float,
@@ -6454,6 +6423,7 @@ fun PersonalizePanel(
     }
 
     var activeTouchSliderKey by remember { mutableStateOf<String?>(null) }
+    var effectsSelected by rememberSaveable { mutableStateOf(true) }
     fun updateSliderTouchOwner(key: String, active: Boolean) {
         activeTouchSliderKey = resolveActivePersonalizationSlider(
             currentKey = activeTouchSliderKey,
@@ -6479,8 +6449,36 @@ fun PersonalizePanel(
     }
     @Composable
     fun PanelContent(modifier: Modifier = Modifier) {
+        val context = LocalContext.current
+        val presentation = cn.scvtc.campus.LocalAppExperience.current
+        val preferences = remember(context) { cn.scvtc.campus.AppExperiencePreferences.get(context) }
         Column(modifier = modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PersonalizeSection {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (onClose != null) {
+                    HomeIconButtonVisual(backdrop, state.config, R.drawable.ic_close, "关闭个性化",
+                        modifier = Modifier.size(42.dp), onClick = onClose)
+                }
+                listOf("效果", "自定义").forEachIndexed { index, name ->
+                    val selected = effectsSelected == (index == 0)
+                    SleepDownCapsuleButton(name, modifier = Modifier.weight(1f), backdrop = backdrop,
+                        style = if (selected) SleepDownActionStyle.Primary else SleepDownActionStyle.Secondary,
+                        onClick = { effectsSelected = index == 0 })
+                }
+            }
+            if (showMiniature) TimetableAppearancePreview(state, previewWeek)
+            if (!effectsSelected) PersonalizeSection {
+                SettingsToggleRow("显示地点", "在课程卡显示上课地点", presentation.showLocation, backdrop) {
+                    preferences.presentation(presentation.copy(showLocation = it))
+                }
+                SettingsToggleRow("显示教师", "在课程卡显示授课教师", presentation.showTeacher, backdrop) {
+                    preferences.presentation(presentation.copy(showTeacher = it))
+                }
+                SettingsToggleRow("显示休息分界线", "预览午休与晚休的分隔", presentation.showBreakDividers, backdrop) {
+                    preferences.presentation(presentation.copy(showBreakDividers = it))
+                }
+            }
+            if (!effectsSelected) PersonalizeSection {
                 Row(
                     modifier = Modifier.rowEntrance(0)
                         .fillMaxWidth()
@@ -6575,7 +6573,7 @@ fun PersonalizePanel(
                     }
                 )
             }
-            PersonalizeSection {
+            if (effectsSelected) PersonalizeSection {
                 if (mode == HomeMode.Week) {
                     Text(
                         text = "周视图行高",
@@ -6986,6 +6984,7 @@ fun PersonalizePanel(
         }
     }
     val scrollState = rememberScrollState()
+    LaunchedEffect(effectsSelected) { scrollState.scrollTo(0) }
     val contentModifier = Modifier
         .fillMaxSize()
         .verticalScroll(scrollState, enabled = activeTouchSliderKey == null)
@@ -7132,7 +7131,12 @@ open class SettingsDetailActivityHost : ComponentActivity() {
             val isQuickSheetSettingsEntry = remember {
                 intent.transitionRouteIdOrNull() == TransitionRouteId.QuickSheetToSettingsDetail
             }
-            CourseScheduleTheme(config = state.config) {
+            CourseScheduleTheme(
+                config = state.config,
+                enableUpdates = section != SettingsPage.PrivacyPolicy,
+                showOptionalUpdatePrompt = section != SettingsPage.About &&
+                    section != SettingsPage.Changelog && section != SettingsPage.ProjectWeb
+            ) {
                 val darkWindowBackground = appUsesDarkTheme(state.config)
                 LaunchedEffect(darkWindowBackground, isAnchoredSettingsEntry) {
                     // Keep the Activity surface consistent with the Compose page while it is
@@ -7200,6 +7204,8 @@ open class SettingsDetailActivityHost : ComponentActivity() {
                 DetailActivityScaffold(
                     title = section.title(),
                     config = state.config,
+                    showTopGradientBlur = section != SettingsPage.ProjectWeb,
+                    isolateContentFromBackdrop = section == SettingsPage.ProjectWeb,
                     compactTopBar = section.usesPersistentCenteredSettingsTitle(),
                     centerCompactTitle = section.usesPersistentCenteredSettingsTitle(),
                     compactTitleMatchesSettings = section.usesPersistentCenteredSettingsTitle(),
@@ -7236,7 +7242,7 @@ open class SettingsDetailActivityHost : ComponentActivity() {
                         SettingsPage.Updates -> UpdateSettingsScreen(state, backdrop, viewModel::saveGeneralSettings)
                         SettingsPage.TimetableImport -> TimetableFilesScreen(state, backdrop, importing = true)
                         SettingsPage.TimetableExport -> TimetableFilesScreen(state, backdrop, importing = false)
-                        SettingsPage.ProjectWeb -> com.xiaomanjun.sleepdownschedule.feature.settings.ProjectWebScreen()
+                        SettingsPage.ProjectWeb -> ProjectWebScreen()
                         SettingsPage.LiquidGlass -> LiquidGlassSettingsScreen(
                             state = state,
                             backdrop = backdrop,
@@ -7287,9 +7293,17 @@ open class SettingsDetailActivityHost : ComponentActivity() {
                             onSave = { config, _ -> viewModel.saveNotificationSettings(config) },
                             onPreviewLiveUpdate = viewModel::previewLiveUpdate
                         )
-                        SettingsPage.About -> ChangelogSettingsScreen(
+                        SettingsPage.About, SettingsPage.Changelog -> ChangelogSettingsScreen(
                             state = state,
                             backdrop = backdrop,
+                            onOpenUpdates = {
+                                ActivityTransitionCoordinator.openImmediate(
+                                    this@SettingsDetailActivityHost,
+                                    TransitionRouteId.SettingsToSettingsDetail,
+                                    Intent(this@SettingsDetailActivityHost, SettingsDetailActivity::class.java)
+                                        .putExtra(SettingsDetailPageExtra, SettingsPage.Updates.name)
+                                )
+                            },
                             onDonate = {
                                 ActivityTransitionCoordinator.openImmediate(
                                     this@SettingsDetailActivityHost,
@@ -7333,28 +7347,8 @@ open class SettingsDetailActivityHost : ComponentActivity() {
                                 )
                             }
                         }
-                        SettingsPage.Changelog -> ChangelogSettingsScreen(
-                            state = state,
-                            backdrop = backdrop,
-                            onDonate = {
-                                ActivityTransitionCoordinator.openImmediate(
-                                    this@SettingsDetailActivityHost,
-                                    TransitionRouteId.SettingsToSettingsDetail,
-                                    Intent(this@SettingsDetailActivityHost, SettingsDetailActivity::class.java)
-                                        .putExtra(SettingsDetailPageExtra, SettingsPage.Donate.name)
-                                )
-							},
-							onPrivacyPolicy = {
-								ActivityTransitionCoordinator.openImmediate(
-                                    this@SettingsDetailActivityHost,
-                                    TransitionRouteId.SettingsToSettingsDetail,
-                                    Intent(this@SettingsDetailActivityHost, SettingsDetailActivity::class.java)
-                                        .putExtra(SettingsDetailPageExtra, SettingsPage.PrivacyPolicy.name)
-                                )
-							}
-                        )
-						SettingsPage.Donate -> DonateSettingsScreen(state, backdrop)
-						SettingsPage.PrivacyPolicy -> PrivacyPolicySettingsScreen(state, backdrop)
+                        SettingsPage.Donate -> DonateSettingsScreen(state, backdrop)
+                        SettingsPage.PrivacyPolicy -> PrivacyPolicySettingsScreen(state, backdrop)
                         SettingsPage.ScheduleManager -> ScheduleManagerScreen(
                             state = state, backdrop = backdrop,
                             onCreateSchedule = { viewModel.createSchedule(it) },
@@ -7715,7 +7709,7 @@ fun LiquidControlSlider(
         val crossedSnap = nextSide != 0 && !snapZoneActive &&
             lastSnapSide != 0 && nextSide != lastSnapSide
         if (enteredSnapZone || crossedSnap) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
         }
         snapZoneActive = safeSnapValue != null && nextSide == 0
         if (nextSide != 0) lastSnapSide = nextSide
@@ -7848,10 +7842,17 @@ fun LiquidControlToggle(
     compact: Boolean = false
 ) {
     val alpha = if (enabled) 1f else 0.40f
+    val haptics = LocalHapticFeedback.current
+    val change: (Boolean) -> Unit = { value ->
+        if (enabled && value != checked) {
+            haptics.performHapticFeedback(if (value) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+            onCheckedChange(value)
+        }
+    }
     if (backdrop != null) {
         LiquidToggle(
             selected = { checked },
-            onSelect = { if (enabled) onCheckedChange(it) },
+            onSelect = change,
             backdrop = backdrop,
             compact = compact,
             modifier = modifier.graphicsLayer { this.alpha = alpha }
@@ -7859,7 +7860,7 @@ fun LiquidControlToggle(
     } else {
         Switch(
             checked = checked,
-            onCheckedChange = { if (enabled) onCheckedChange(it) },
+            onCheckedChange = change,
             modifier = modifier.graphicsLayer {
                 this.alpha = alpha
                 scaleX = if (compact) 0.8f else 1f
@@ -7881,7 +7882,7 @@ fun DockItem(selected: Boolean, backdrop: Backdrop?, config: ScheduleConfigEntit
             .width(78.dp),
         contentAlignment = Alignment.Center
     ) {
-        if (pressed) {
+        if (pressed && LocalSleepDownMotionEnabled.current) {
             GlassLens(
                 backdrop = backdrop,
                 config = config,
@@ -7890,7 +7891,7 @@ fun DockItem(selected: Boolean, backdrop: Backdrop?, config: ScheduleConfigEntit
             )
         }
         Column(
-            modifier = Modifier.padding(vertical = 7.dp),
+            modifier = Modifier.padding(vertical = 7.dp).sleepDownPressFeedback(interactionSource),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
         ) {
@@ -8067,6 +8068,7 @@ fun SettingsScreen(
                             title = targetPage.title(),
                             config = pageConfig,
                             topBarVisible = !(targetPage == SettingsPage.Widgets && tabletWidgetEditorVisible),
+                            isolateContentFromBackdrop = targetPage == SettingsPage.ProjectWeb,
                             showBackButton = targetPage != selectedPage,
                             useMiuixCollapsedTitleStyle =
                                 targetPage.usesPersistentCenteredSettingsTitle(),
@@ -8203,7 +8205,7 @@ private fun SettingsPageContent(
         SettingsPage.Updates -> UpdateSettingsScreen(state, backdrop, onUpdateGeneralConfig)
         SettingsPage.TimetableImport -> TimetableFilesScreen(pageState, backdrop, importing = true)
         SettingsPage.TimetableExport -> TimetableFilesScreen(pageState, backdrop, importing = false)
-        SettingsPage.ProjectWeb -> com.xiaomanjun.sleepdownschedule.feature.settings.ProjectWebScreen()
+        SettingsPage.ProjectWeb -> ProjectWebScreen()
         SettingsPage.LiquidGlass -> LiquidGlassSettingsScreen(
             state = state,
             backdrop = backdrop,
@@ -8269,17 +8271,12 @@ private fun SettingsPageContent(
                 )
             }
         }
-        SettingsPage.About -> ChangelogSettingsScreen(
+        SettingsPage.About, SettingsPage.Changelog -> ChangelogSettingsScreen(
             pageState,
             backdrop,
-			onDonate = { onPageChange(SettingsPage.Donate) },
-			onPrivacyPolicy = { onPageChange(SettingsPage.PrivacyPolicy) }
-        )
-        SettingsPage.Changelog -> ChangelogSettingsScreen(
-            pageState,
-            backdrop,
-			onDonate = { onPageChange(SettingsPage.Donate) },
-			onPrivacyPolicy = { onPageChange(SettingsPage.PrivacyPolicy) }
+            onOpenUpdates = { onPageChange(SettingsPage.Updates) },
+            onDonate = { onPageChange(SettingsPage.Donate) },
+            onPrivacyPolicy = { onPageChange(SettingsPage.PrivacyPolicy) }
         )
 		SettingsPage.Donate -> DonateSettingsScreen(pageState, backdrop)
 		SettingsPage.PrivacyPolicy -> PrivacyPolicySettingsScreen(pageState, backdrop)
@@ -8294,300 +8291,106 @@ fun SettingsRootScreen(
     onPageChange: (SettingsPage) -> Unit
 ) {
     val context = LocalContext.current
-    cn.scvtc.campus.CampusCompanion.initialize(context)
-    var companionSettings by remember{mutableStateOf(false)}
-    var showUsageGuide by rememberSaveable { mutableStateOf(false) }
-    if (showUsageGuide) cn.scvtc.campus.SchoolUsageGuide(
-        config = state.config,
-        backdrop = backdrop,
-        onDismiss = { showUsageGuide = false },
-        onConnect = {
-            showUsageGuide = false
-            context.startActivity(Intent(context, cn.scvtc.campus.ScvtcLoginActivity::class.java))
-        }
-    )
-    val scope = rememberCoroutineScope()
-    val configuration = LocalConfiguration.current
-    val density = LocalDensity.current
-    val darkTheme = appUsesDarkTheme(state.config)
-    fun openExternalPage(url: String) {
-        context.openInAppProjectPage(url)
-    }
-    val versionName = remember {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
-        }.getOrDefault("1.0")
-    }
-    val appName = remember {
-        runCatching {
-            context.packageManager.getApplicationLabel(context.applicationInfo).toString()
-        }.getOrDefault("Gnomon 课程表")
-    }
-
+    val profile by AutoRefreshScheduleStore.observe(context).collectAsStateWithLifecycle()
+    val experience by cn.scvtc.campus.AppExperiencePreferences.get(context).state.collectAsStateWithLifecycle()
+    val groups = remember(experience.dock) { personalCenterGroups(experience.dock) }
+    val openUsageGuide = LocalOpenSettingsUsageGuide.current
     val updateAvailable by GiteeAppUpdater.updateAvailable.collectAsStateWithLifecycle()
-    LaunchedEffect(versionName) {
-        GiteeAppUpdater.restoreCachedStatus(context, versionName)
-    }
-    var updateDialog by remember { mutableStateOf<SettingsUpdateDialog?>(null) }
-    var updateCheckSerial by remember { mutableIntStateOf(0) }
-    var downloadedUpdate by remember { mutableStateOf<java.io.File?>(null) }
-    val installPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        val apk = downloadedUpdate
-        if (apk != null && GiteeAppUpdater.canRequestPackageInstalls(context)) {
-            runCatching { GiteeAppUpdater.launchInstaller(context, apk) }
-                .onFailure { updateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
-        }
-    }
+    val updateBadgesEnabled by GiteeAppUpdater.showUpdateBadge.collectAsStateWithLifecycle()
+    fun open(entry: PersonalCenterEntry) = entry.open(
+        onPageChange,
+        onGrades = { com.xiaomanjun.sleepdownschedule.feature.home.RootDestinationRequests.open("grades") },
+        onGuide = openUsageGuide
+    )
 
-    fun checkForUpdate() {
-        if (updateDialog is SettingsUpdateDialog.Checking || updateDialog is SettingsUpdateDialog.Downloading) return
-        updateDialog = SettingsUpdateDialog.Checking
-        val requestSerial = ++updateCheckSerial
-        scope.launch {
-            val resultDialog = GiteeAppUpdater.checkForUpdate(context, versionName).fold(
-                onSuccess = { result ->
-                    GiteeAppUpdater.recordCheckResult(context, result)
-                    when (result) {
-                        is GiteeUpdateCheckResult.UpdateAvailable -> SettingsUpdateDialog.Available(result.release)
-                        is GiteeUpdateCheckResult.UpToDate -> SettingsUpdateDialog.UpToDate(result.release.tagName)
-                    }
-                },
-                onFailure = { SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
-            )
-            if (requestSerial == updateCheckSerial && updateDialog is SettingsUpdateDialog.Checking) updateDialog = resultDialog
-        }
-    }
-
-    fun downloadAndInstall(release: GiteeReleaseInfo) {
-        if (release.apkUrl == null) {
-            updateDialog = SettingsUpdateDialog.NoApk(release)
-            return
-        }
-        updateDialog = SettingsUpdateDialog.Downloading(release)
-        scope.launch {
-            GiteeAppUpdater.downloadApk(context, release).fold(
-                onSuccess = { apk ->
-                    downloadedUpdate = apk
-                    if (GiteeAppUpdater.canRequestPackageInstalls(context)) {
-                        runCatching { GiteeAppUpdater.launchInstaller(context, apk) }
-                            .onSuccess { updateDialog = null }
-                            .onFailure { updateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
-                    } else {
-                        updateDialog = SettingsUpdateDialog.InstallPermissionRequired
-                    }
-                },
-                onFailure = { updateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
-            )
-        }
-    }
-    GlassMiuixRootSettingsScaffold(
-        title = "个人中心",
-        config = state.config
-    ) { innerPadding ->
+    val outline = if (appUsesDarkTheme(state.config)) Modifier else Modifier.border(
+        1.dp,
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.13f),
+        RoundedRectangle(SleepDownDesignTokens.Preferences.GroupCorner)
+    )
+    GlassMiuixRootSettingsScaffold(title = "个人中心", config = state.config) { innerPadding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .overScrollVertical(),
+            modifier = Modifier.fillMaxSize().overScrollVertical(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
                 top = innerPadding.calculateTopPadding() + 8.dp,
                 bottom = DockScrollPadding
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-        item {
-            SettingsGroup(backdrop = backdrop, config = state.config, modifier = Modifier.fillMaxWidth().homeSwitchGroup()) {
-                top.yukonga.miuix.kmp.preference.ArrowPreference(
-                    title = appName,
-                    summary = "维护者：zwwd1",
-                    startAction = {
-                        Image(
-                            painter = painterResource(currentIconResId(context, darkTheme)),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .padding(end = 10.dp)
-                                .size(56.dp)
-                                .clip(RoundedRectangle(16.dp))
-                        )
-                    },
-                    endActions = {
-                        Text(
-                            "版本 $versionName",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            softWrap = true,
-                            textAlign = TextAlign.End
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            MaterialTheme.colorScheme.onSurface.copy(
-                                alpha = if (selectedPage == SettingsPage.Changelog) 0.10f else 0f
-                            )
-                        ),
-                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                    onClick = { onPageChange(SettingsPage.Changelog) }
+            item(key = "local-activity") { UserActivityChip(state.config, backdrop) }
+            item(key = "campus") {
+                val campus = PersonalCenterEntry.Campus
+                CampusAccountCard(
+                    title = campus.title,
+                    profile = profile,
+                    config = state.config,
+                    backdrop = backdrop,
+                    selected = selectedPage == campus.page,
+                    onOpenSettings = { open(campus) },
+                    modifier = Modifier.fillMaxWidth(),
+                    surfaceModifier = outline
                 )
-                if (AppDistribution.supportsSelfUpdate) {
-                    SettingsNavigationRow(
-                        "检查更新",
-                        when (updateDialog) {
-                            SettingsUpdateDialog.Checking -> "正在检查项目版本…"
-                            is SettingsUpdateDialog.Downloading -> "正在下载 APK 安装包…"
-                            else -> if (updateAvailable) "发现新版本，点击查看" else "从本项目 GitHub 检查新版本"
-                        },
-                        badgeText = if (updateAvailable) "有新版" else null,
-                        onClick = ::checkForUpdate
-                    )
+            }
+            items(groups, key = { it.title }) { group ->
+                GlassPreferenceSection(group.title) {
+                    SettingsGroup(backdrop, state.config, Modifier.fillMaxWidth(), surfaceModifier = outline) {
+                        group.entries.forEachIndexed { index, entry ->
+                            if (index > 0) SleepDownPreferenceDivider()
+                            SettingsNavigationRow(
+                                title = entry.title,
+                                subtitle = entry.summary,
+                                selected = entry.page != null && selectedPage == entry.page,
+                                iconRes = entry.iconRes,
+                                notificationDescription = "有新版".takeIf {
+                                    entry == PersonalCenterEntry.About && updateAvailable && updateBadgesEnabled
+                                },
+                                onClick = { open(entry) }
+                            )
+                        }
+                    }
                 }
             }
-        }
-        item {
-            GlassPreferenceSection("应用", modifier = Modifier.homeSwitchGroup()) {
-                SettingsGroup(backdrop = backdrop, config = state.config, modifier = Modifier.fillMaxWidth()) {
-                    SettingsNavigationRow(
-                        "使用指南",
-                        "登录、课表、提醒、同步与备份，按步骤查看",
-                        onClick = { showUsageGuide = true }
-                    )
-                    SettingsDivider()
-                    SettingsNavigationRow(
-                        "应用偏好设置",
-                        "深色模式与系统外观",
-                        selected = selectedPage == SettingsPage.General,
-                        onClick = { onPageChange(SettingsPage.General) }
-                    )
-                    SettingsDivider()
-                    SettingsNavigationRow(
-                        "小组件设置",
-                        "自定义小组件背景",
-                        selected = selectedPage == SettingsPage.Widgets,
-                        onClick = { onPageChange(SettingsPage.Widgets) }
-                    )
-                    SettingsDivider()
-                    SettingsNavigationRow(
-                        "当前课表详细设置",
-                        "编辑当前课表的周数、节次与显示规则",
-                        selected = selectedPage == SettingsPage.Schedule,
-                        onClick = { onPageChange(SettingsPage.Schedule) }
-                    )
-                    SettingsDivider()
-                    SettingsNavigationRow(
-                        "自动刷新课表",
-                        "连接教务系统，手动或定时同步课程",
-                        badgeText = "实验功能",
-                        selected = selectedPage == SettingsPage.AutoRefreshSchedule,
-                        onClick = { onPageChange(SettingsPage.AutoRefreshSchedule) }
-                    )
-                    SettingsDivider()
-                    SettingsNavigationRow(
-                        "成绩与学分",
-                        "真实成绩、学期筛选与官方毕业学分要求",
-                        onClick = { com.xiaomanjun.sleepdownschedule.feature.home.RootDestinationRequests.open("grades") }
-                    )
-                    SettingsDivider()
-                    SettingsNavigationRow("校园助手小澄","原创蓝白角色 · 标题区互动 · 显隐与缩放",onClick={companionSettings=true})
-                    SettingsDivider()
-                    SettingsNavigationRow(
-                        "通知设置",
-                        "上课提醒与实时活动",
-                        selected = selectedPage == SettingsPage.Notifications,
-                        onClick = { onPageChange(SettingsPage.Notifications) }
-                    )
-                }
-            }
-        }
-        item {
-            GlassPreferenceSection("智能助手", modifier = Modifier.homeSwitchGroup()) {
-                SettingsGroup(backdrop = backdrop, config = state.config, modifier = Modifier.fillMaxWidth()) {
-                    SettingsNavigationRow(
-                        "AI 设置",
-                        "配置智能功能共用的服务商、模型和 API Key。",
-                        selected = selectedPage == SettingsPage.AiImport,
-                        onClick = { onPageChange(SettingsPage.AiImport) }
-                    )
-                    SettingsDivider()
-                    SettingsNavigationRow(
-                        "AI助理",
-                        "管理日视图助手、天气与预警。",
-                        selected = selectedPage == SettingsPage.DayAgent,
-                        onClick = { onPageChange(SettingsPage.DayAgent) }
-                    )
-                }
-            }
-        }
-        item {
-            GlassPreferenceSection("数据管理", modifier = Modifier.homeSwitchGroup()) {
-                SettingsGroup(backdrop = backdrop, config = state.config, modifier = Modifier.fillMaxWidth()) {
-                    SettingsNavigationRow("课表导入", "选择 JSON 或 ICS 文件，先预览再新增", onClick = { onPageChange(SettingsPage.TimetableImport) })
-                    SettingsDivider()
-                    SettingsNavigationRow("课表导出", "选择课表，保存 JSON 或 ICS 文件", onClick = { onPageChange(SettingsPage.TimetableExport) })
-                    SettingsDivider()
-                    SettingsNavigationRow(
-                        "课表备份与恢复",
-                        "完整备份、本机历史与 WebDAV",
-                        selected = selectedPage == SettingsPage.BackupRestore,
-                        onClick = { onPageChange(SettingsPage.BackupRestore) }
-                    )
-                }
-            }
-        }
-        item {
-            GlassPreferenceSection("应用与支持", modifier = Modifier.homeSwitchGroup()) {
-                SettingsGroup(backdrop, state.config) {
-                    SettingsNavigationRow("更新设置", "当前版本、检查更新、下载与提醒", selected = selectedPage == SettingsPage.Updates,
-                        onClick = { onPageChange(SettingsPage.Updates) })
-                    SettingsDivider()
-                    SettingsNavigationRow("关于应用", "版本历程、项目介绍、致谢与支持", selected = selectedPage == SettingsPage.About,
-                        onClick = { onPageChange(SettingsPage.About) })
-                }
-            }
-        }
         }
     }
-
-    if(companionSettings)LiquidAlertDialog(
-        title="校园助手小澄",message="角色只在课表标题的预留区域出现，可拖动和点击打招呼，不遮挡课程。当前大小 ${(cn.scvtc.campus.CampusCompanion.scale*100).toInt()}%。",
-        backdrop=backdrop,config=state.config,onDismissRequest={companionSettings=false},
-        actions=listOf(
-            LiquidAlertAction(if(cn.scvtc.campus.CampusCompanion.visible)"隐藏角色"else"显示角色",LiquidAlertActionStyle.Secondary,dismissOnClick=false){cn.scvtc.campus.CampusCompanion.show(!cn.scvtc.campus.CampusCompanion.visible)},
-            LiquidAlertAction("切换大小",LiquidAlertActionStyle.Secondary,dismissOnClick=false){cn.scvtc.campus.CampusCompanion.resize(when{cn.scvtc.campus.CampusCompanion.scale<.8f->.85f;cn.scvtc.campus.CampusCompanion.scale<.95f->1f;else->.65f})},
-            LiquidAlertAction("完成",LiquidAlertActionStyle.Primary){companionSettings=false}
-        ),messageContent={cn.scvtc.campus.CampusCompanionSlot(preview=true,reduceMotion=!android.animation.ValueAnimator.areAnimatorsEnabled())}
-    )
-    SettingsUpdateDialogHost(
-        dialog = updateDialog,
-        backdrop = backdrop,
-        config = state.config,
-        onDismiss = { updateCheckSerial++; updateDialog = null },
-        onRetry = ::checkForUpdate,
-        onDownload = ::downloadAndInstall,
-        onOpenRelease = { release ->
-            openExternalPage(release.releaseUrl)
-        },
-        onOpenBackup = {
-            openExternalPage(SleepDownReleasesUrl)
-            updateDialog = null
-        },
-        onRequestInstallPermission = {
-            installPermissionLauncher.launch(GiteeAppUpdater.unknownSourcesSettingsIntent(context))
-        }
-    )
 }
 
 internal sealed interface SettingsUpdateDialog {
-    data object Checking : SettingsUpdateDialog
-    data class Available(val release: GiteeReleaseInfo) : SettingsUpdateDialog
-    data class UpToDate(val latestTag: String) : SettingsUpdateDialog
-    data class Downloading(val release: GiteeReleaseInfo) : SettingsUpdateDialog
-    data class NoApk(val release: GiteeReleaseInfo) : SettingsUpdateDialog
-    data class Error(val message: String) : SettingsUpdateDialog
-    data object InstallPermissionRequired : SettingsUpdateDialog
+    val mandatory: Boolean get() = false
+
+    data class Available(
+        val release: GiteeReleaseInfo,
+        override val mandatory: Boolean = false
+    ) : SettingsUpdateDialog
+
+    data class Downloading(
+        val release: GiteeReleaseInfo,
+        override val mandatory: Boolean = false,
+        val progressPercent: Int? = null
+    ) : SettingsUpdateDialog
+
+    data class ReadyToInstall(
+        val release: GiteeReleaseInfo,
+        val apkFile: java.io.File,
+        override val mandatory: Boolean = false
+    ) : SettingsUpdateDialog
+
+    data class NoApk(
+        val release: GiteeReleaseInfo,
+        override val mandatory: Boolean = false
+    ) : SettingsUpdateDialog
+
+    data class Error(
+        val title: String,
+        val message: String,
+        override val mandatory: Boolean = false,
+        val retry: (() -> Unit)? = null
+    ) : SettingsUpdateDialog
+
+    data class InstallPermissionRequired(
+        override val mandatory: Boolean = false
+    ) : SettingsUpdateDialog
 }
 
 @Composable
@@ -8596,106 +8399,365 @@ internal fun SettingsUpdateDialogHost(
     backdrop: Backdrop?,
     config: ScheduleConfigEntity,
     onDismiss: () -> Unit,
-    onRetry: () -> Unit,
     onDownload: (GiteeReleaseInfo) -> Unit,
     onOpenRelease: (GiteeReleaseInfo) -> Unit,
     onOpenBackup: () -> Unit,
-    onRequestInstallPermission: () -> Unit
+    onRequestInstallPermission: () -> Unit,
+    onInstallReadyApk: (java.io.File) -> Unit = {}
 ) {
-    val updateContext = LocalContext.current
-    val successfulCheck = GiteeAppUpdater.lastSuccessfulCheck(updateContext)
-    val checkedLabel = remember(successfulCheck) {
-        if (successfulCheck == 0L) "" else java.text.DateFormat.getDateTimeInstance(
-            java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(successfulCheck))
-    }
+    val canDismiss = dialog?.mandatory != true
+    val safeDismiss: () -> Unit = { if (canDismiss) onDismiss() }
     when (dialog) {
         null -> Unit
-        SettingsUpdateDialog.Checking -> LiquidAlertDialog(
-            title = "正在检查更新",
-            message = "正在连接官方更新服务，主线路不可用时会自动尝试备用线路。",
-            actions = listOf(LiquidAlertAction("收起", LiquidAlertActionStyle.Secondary, onClick = onDismiss)),
-            backdrop = backdrop,
-            config = config,
-            onDismissRequest = onDismiss
-        )
         is SettingsUpdateDialog.Available -> {
             val release = dialog.release
             val notes = release.notes.trim().ifBlank { "该版本没有填写更新说明。" }
             LiquidAlertDialog(
-                title = "发现新版本 ${release.name}",
-                message = "$notes\n\n当前将从Gnomon 课程表 GitHub 发布下载 APK，安装前仍会由系统向你确认。",
-                actions = listOf(
-                    LiquidAlertAction("稍后", LiquidAlertActionStyle.Secondary, onClick = onDismiss),
-                    LiquidAlertAction("下载并安装", LiquidAlertActionStyle.Primary) { onDownload(release) }
-                ),
+                title = "最新版本：${release.tagName}",
+                message = "",
+                actions = buildList {
+                    if (!dialog.mandatory) {
+                        add(LiquidAlertAction("暂不更新", LiquidAlertActionStyle.Secondary, onClick = safeDismiss))
+                    } else {
+                        add(LiquidAlertAction("官方发布页", LiquidAlertActionStyle.Secondary, dismissOnClick = false) {
+                            onOpenRelease(release)
+                        })
+                    }
+                    add(
+                        LiquidAlertAction(
+                            label = if (dialog.mandatory) "立即更新" else "下载并安装",
+                            style = LiquidAlertActionStyle.Primary,
+                            dismissOnClick = false
+                        ) { onDownload(release) }
+                    )
+                },
                 backdrop = backdrop,
                 config = config,
-                onDismissRequest = onDismiss
+                dismissible = !dialog.mandatory,
+                onDismissRequest = safeDismiss,
+                centerTitle = true,
+                headerContent = { UpdateStatusBadges(dialog.mandatory) },
+                messageContent = {
+                    Column(
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = .065f), RoundedRectangle(16.dp)).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("更新日志", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                        Text(notes, modifier = Modifier.fillMaxWidth().heightIn(max = 152.dp).verticalScroll(rememberScrollState()),
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
             )
         }
-        is SettingsUpdateDialog.UpToDate -> LiquidAlertDialog(
-            title = "已是最新版本",
-            message = "当前版本：${BuildConfig.VERSION_NAME}\n公开版本：${dialog.latestTag}\n最近成功检查：$checkedLabel\n\n返回前台时按需自动检查，也可以随时手动检查。",
-            actions = listOf(
-                LiquidAlertAction("查看发布页", LiquidAlertActionStyle.Secondary, onClick = onOpenBackup),
-                LiquidAlertAction("完成", LiquidAlertActionStyle.Primary, onClick = onDismiss)),
-            backdrop = backdrop,
-            config = config,
-            onDismissRequest = onDismiss
-        )
-        is SettingsUpdateDialog.Downloading -> LiquidAlertDialog(
-            title = "正在下载 ${dialog.release.name}",
-            message = "正在从Gnomon 课程表 GitHub 下载 APK。现在可以返回或退到桌面，下载会在后台继续，并通过实时活动显示进度。",
-            actions = listOf(
-                LiquidAlertAction(
-                    "后台下载",
-                    LiquidAlertActionStyle.Secondary,
-                    onClick = onDismiss
+        is SettingsUpdateDialog.Downloading -> {
+            val pctText = dialog.progressPercent?.let { "（$it%）" }.orEmpty()
+            val message = if (dialog.mandatory) {
+                "正在应用内下载强制更新包$pctText，请勿退出应用，下载完成后将自动前往系统安装。"
+            } else {
+                "正在后台下载安装包$pctText。现在可以返回或切回桌面，进度会在通知栏实时显示。"
+            }
+            val actions = if (dialog.mandatory) {
+                listOf(
+                    LiquidAlertAction(
+                        "打开发布页",
+                        LiquidAlertActionStyle.Secondary,
+                        dismissOnClick = false
+                    ) { onOpenRelease(dialog.release) }
                 )
-            ),
-            backdrop = backdrop,
-            config = config,
-            onDismissRequest = onDismiss
-        )
+            } else {
+                listOf(
+                    LiquidAlertAction(
+                        "后台下载",
+                        LiquidAlertActionStyle.Secondary,
+                        onClick = safeDismiss
+                    )
+                )
+            }
+            LiquidAlertDialog(
+                title = "正在下载 ${dialog.release.tagName}",
+                message = message,
+                actions = actions,
+                backdrop = backdrop,
+                config = config,
+                dismissible = !dialog.mandatory,
+                onDismissRequest = safeDismiss,
+                centerTitle = true,
+                headerContent = { UpdateStatusBadges(dialog.mandatory, "下载中") },
+                messageContent = {
+                    val percent = dialog.progressPercent
+                    val progress = animateFloatAsState((percent ?: 0) / 100f, SleepDownMotion.control(LocalSleepDownMotionEnabled.current), label = "更新进度")
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(percent?.let { "$it%" } ?: "正在连接下载源", modifier = Modifier.align(Alignment.End),
+                            style = MaterialTheme.typography.labelLarge)
+                        if (percent != null) androidx.compose.material3.LinearProgressIndicator(
+                            progress = { progress.value }, modifier = Modifier.fillMaxWidth()
+                        ) else androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            )
+        }
+        is SettingsUpdateDialog.ReadyToInstall -> {
+            val message = if (dialog.mandatory) {
+                "新版安装包 ${dialog.apkFile.name} 已下载完毕，请点击下方按钮完成安装后继续使用。"
+            } else {
+                "新版安装包 ${dialog.apkFile.name} 已就绪，点击「立即安装」即可直接覆盖升级。"
+            }
+            LiquidAlertDialog(
+                title = "${dialog.release.name} 已准备就绪",
+                message = message,
+                actions = buildList {
+                    if (!dialog.mandatory) {
+                        add(LiquidAlertAction("稍后", LiquidAlertActionStyle.Secondary, onClick = safeDismiss))
+                    }
+                    add(
+                        LiquidAlertAction(
+                            "立即安装",
+                            LiquidAlertActionStyle.Primary,
+                            dismissOnClick = false
+                        ) { onInstallReadyApk(dialog.apkFile) }
+                    )
+                },
+                backdrop = backdrop,
+                config = config,
+                dismissible = !dialog.mandatory,
+                onDismissRequest = safeDismiss
+            )
+        }
         is SettingsUpdateDialog.NoApk -> LiquidAlertDialog(
-            title = "Release 中没有 APK",
-            message = "已找到 ${dialog.release.name}，但该 Release 没有附带 APK 安装包。可以查看发行版，或使用备用下载页。",
-            actions = listOf(
-                LiquidAlertAction("备用下载", LiquidAlertActionStyle.Secondary, onClick = onOpenBackup),
-                LiquidAlertAction("查看发行版", LiquidAlertActionStyle.Primary) { onOpenRelease(dialog.release) }
-            ),
+            title = if (dialog.mandatory) "需要升级到 ${dialog.release.name}" else "这个版本暂未上传安装包",
+            message = "已检测到 ${dialog.release.name}，请前往官方发布页获取最新版安装包完成更新。",
+            actions = buildList {
+                add(LiquidAlertAction("发布列表", LiquidAlertActionStyle.Secondary, dismissOnClick = !dialog.mandatory, onClick = onOpenBackup))
+                add(LiquidAlertAction("去发布页", LiquidAlertActionStyle.Primary, dismissOnClick = !dialog.mandatory) { onOpenRelease(dialog.release) })
+            },
             backdrop = backdrop,
             config = config,
-            onDismissRequest = onDismiss
+            dismissible = !dialog.mandatory,
+            onDismissRequest = safeDismiss
         )
         is SettingsUpdateDialog.Error -> LiquidAlertDialog(
-            title = "检查更新失败",
+            title = dialog.title,
             message = dialog.message,
-            actions = listOf(
-                LiquidAlertAction("备用下载", LiquidAlertActionStyle.Secondary, onClick = onOpenBackup),
-                LiquidAlertAction("重试", LiquidAlertActionStyle.Primary, onClick = onRetry)
-            ),
+            actions = buildList {
+                if (!dialog.mandatory) {
+                    add(LiquidAlertAction("关闭", LiquidAlertActionStyle.Secondary, onClick = safeDismiss))
+                } else {
+                    add(LiquidAlertAction("手动下载", LiquidAlertActionStyle.Secondary, dismissOnClick = false, onClick = onOpenBackup))
+                }
+                dialog.retry?.let {
+                    add(LiquidAlertAction("重试", LiquidAlertActionStyle.Primary, dismissOnClick = false, onClick = it))
+                }
+            },
             backdrop = backdrop,
             config = config,
-            onDismissRequest = onDismiss
+            dismissible = !dialog.mandatory,
+            onDismissRequest = safeDismiss
         )
-        SettingsUpdateDialog.InstallPermissionRequired -> LiquidAlertDialog(
+        is SettingsUpdateDialog.InstallPermissionRequired -> LiquidAlertDialog(
             title = "允许安装更新",
-            message = "Android 需要你先允许Gnomon 课程表安装来自本项目 GitHub 的更新。授权返回后会继续打开系统安装确认页面。",
-            actions = listOf(
-                LiquidAlertAction("取消", LiquidAlertActionStyle.Secondary, onClick = onDismiss),
-                LiquidAlertAction("去授权", LiquidAlertActionStyle.Primary, onClick = onRequestInstallPermission)
-            ),
+            message = "请先开启「允许安装未知应用」权限，授权后会自动继续打开系统安装界面。",
+            actions = buildList {
+                if (!dialog.mandatory) {
+                    add(LiquidAlertAction("取消", LiquidAlertActionStyle.Secondary, onClick = safeDismiss))
+                }
+                add(
+                    LiquidAlertAction(
+                        "去授权",
+                        LiquidAlertActionStyle.Primary,
+                        dismissOnClick = false,
+                        onClick = onRequestInstallPermission
+                    )
+                )
+            },
             backdrop = backdrop,
             config = config,
-            onDismissRequest = onDismiss
+            dismissible = !dialog.mandatory,
+            onDismissRequest = safeDismiss
         )
     }
 }
 
-private fun Throwable.readableUpdateMessage(): String =
-    message?.takeIf { it.isNotBlank() } ?: "网络请求或安装包处理失败，请稍后重试。"
+@Composable
+private fun UpdateStatusBadges(mandatory: Boolean, label: String = "发现新版本") {
+    val status = if (mandatory) ComposeColor(0xFFD6554C) else ComposeColor(0xFF279878)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.background(status.copy(alpha = .13f), Capsule()).padding(horizontal = 9.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).background(status, Capsule()))
+            Text(label, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
+        }
+        if (mandatory) {
+            Text("强制更新", Modifier.background(status.copy(alpha = .13f), Capsule()).padding(horizontal = 8.dp, vertical = 4.dp),
+                color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
 
+@Composable
+internal fun GlobalUpdatePromptHost(
+    config: ScheduleConfigEntity,
+    resumed: Boolean,
+    showOptionalPrompt: Boolean
+) {
+    val release by GiteeAppUpdater.latestRelease.collectAsStateWithLifecycle()
+    val dismissedOptionalTag by GiteeAppUpdater.dismissedOptionalTag.collectAsStateWithLifecycle()
+    val checkedTag by GiteeAppUpdater.confirmedOnlineTag.collectAsStateWithLifecycle()
+    val online by com.xiaomanjun.sleepdownschedule.app.config.DeviceExperience.networkAvailable.collectAsStateWithLifecycle()
+    val remote by SleepDownRemoteConfig.publicConfig.collectAsStateWithLifecycle()
+    val latest = release ?: return
+    val mandatory = GiteeAppUpdater.requiresOnlineUpdateLock(
+        latest, BuildConfig.VERSION_NAME, checkedTag, remote.switches.forceUpdates
+    )
+    if (!mandatory && (!online || !showOptionalPrompt || !config.autoCheckUpdates || dismissedOptionalTag == latest.tagName)) return
+    key(latest.tagName, mandatory) {
+        GlobalUpdateDialog(config, latest, mandatory, resumed)
+    }
+}
+
+@Composable
+private fun GlobalUpdateDialog(
+    config: ScheduleConfigEntity,
+    release: GiteeReleaseInfo,
+    mandatory: Boolean,
+    resumed: Boolean
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val downloadState by GiteeAppUpdater.downloadState.collectAsStateWithLifecycle()
+    var overrideDialog by remember { mutableStateOf<SettingsUpdateDialog?>(null) }
+    var requestedDownload by rememberSaveable { mutableStateOf(false) }
+    val matchingDownload = downloadState.takeIf { it.releaseTag == release.tagName }
+    val downloadedApk = (matchingDownload as? UpdateDownloadState.Completed)?.apk?.takeIf { it.isFile }
+
+    fun startDownload(target: GiteeReleaseInfo) {
+        overrideDialog = null
+        requestedDownload = true
+        scope.launch {
+            GiteeAppUpdater.downloadApk(context, target).onFailure { error ->
+                overrideDialog = SettingsUpdateDialog.Error(
+                    title = "下载未完成",
+                    message = error.message ?: "请检查网络后重试",
+                    mandatory = mandatory,
+                    retry = { startDownload(target) }
+                )
+            }
+        }
+    }
+
+    fun launchInstall(file: java.io.File) {
+        try {
+            GiteeAppUpdater.launchInstaller(context, file)
+            overrideDialog = null
+        } catch (_: android.content.ActivityNotFoundException) {
+            overrideDialog = SettingsUpdateDialog.Error("无法启动安装", "请确认设备有可用的系统安装程序后重试", mandatory = mandatory) {
+                launchInstall(file)
+            }
+        } catch (_: IllegalArgumentException) {
+            overrideDialog = SettingsUpdateDialog.Error("无法打开安装包", "请重新下载更新", mandatory = mandatory) {
+                startDownload(release)
+            }
+        } catch (_: SecurityException) {
+            overrideDialog = SettingsUpdateDialog.Error("无法启动安装", "请检查系统安装权限后重试", mandatory = mandatory) {
+                overrideDialog = null
+            }
+        }
+    }
+
+    val installPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) {
+        downloadedApk?.let { file ->
+            if (GiteeAppUpdater.canRequestPackageInstalls(context)) {
+                overrideDialog = null
+                launchInstall(file)
+            }
+        }
+    }
+
+    LaunchedEffect(downloadedApk, resumed, requestedDownload) {
+        if (!resumed || downloadedApk == null || (!mandatory && !requestedDownload)) return@LaunchedEffect
+        if (overrideDialog != null || !GiteeAppUpdater.claimAutoInstall(release.tagName)) return@LaunchedEffect
+        if (GiteeAppUpdater.canRequestPackageInstalls(context)) {
+            launchInstall(downloadedApk)
+        } else {
+            overrideDialog = SettingsUpdateDialog.InstallPermissionRequired(mandatory)
+        }
+    }
+
+    val activeDialog = when {
+        overrideDialog != null -> overrideDialog
+        matchingDownload is UpdateDownloadState.Downloading ->
+            SettingsUpdateDialog.Downloading(
+                release = release,
+                mandatory = mandatory,
+                progressPercent = matchingDownload.progressPercent
+            )
+        downloadedApk != null ->
+            SettingsUpdateDialog.ReadyToInstall(release, downloadedApk, mandatory)
+        matchingDownload is UpdateDownloadState.Failed ->
+            SettingsUpdateDialog.Error(
+                title = "下载未完成",
+                message = matchingDownload.message,
+                mandatory = mandatory,
+                retry = { startDownload(release) }
+            )
+        release.apkUrl.isNullOrBlank() -> SettingsUpdateDialog.NoApk(release, mandatory)
+        else -> SettingsUpdateDialog.Available(release, mandatory)
+    }
+
+    val dismiss = { if (!mandatory) GiteeAppUpdater.dismissOptionalPrompt(release.tagName) }
+    fun openReleasePage(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(context, "设备上没有可打开发布页的浏览器", Toast.LENGTH_LONG).show()
+        }
+    }
+    // A separate modal window keeps the required update above page-local overlays and back callbacks.
+    Dialog(
+        onDismissRequest = dismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = !mandatory,
+            dismissOnClickOutside = !mandatory,
+            usePlatformDefaultWidth = false,
+            securePolicy = com.xiaomanjun.sleepdownschedule.app.config.secureDialogPolicy()
+        )
+    ) {
+        GlassMiuixSettingsTheme(settingsVisualConfig(config)) {
+            top.yukonga.miuix.kmp.basic.Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = ComposeColor.Transparent,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                popupHost = {
+                    SettingsUpdateDialogHost(
+                        dialog = activeDialog,
+                        backdrop = null,
+                        config = config,
+                        onDismiss = dismiss,
+                        onDownload = ::startDownload,
+                        onOpenRelease = { openReleasePage(it.releaseUrl) },
+                        onOpenBackup = { openReleasePage("https://github.com/zwwd1/gnomon-timetable/releases") },
+                        onRequestInstallPermission = {
+                            try {
+                                installPermissionLauncher.launch(GiteeAppUpdater.unknownSourcesSettingsIntent(context))
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                overrideDialog = SettingsUpdateDialog.Error(
+                                    "无法打开安装权限设置", "请在系统设置中允许安装未知应用后重试", mandatory
+                                ) { overrideDialog = null }
+                            }
+                        },
+                        onInstallReadyApk = { file ->
+                            if (GiteeAppUpdater.canRequestPackageInstalls(context)) launchInstall(file)
+                            else overrideDialog = SettingsUpdateDialog.InstallPermissionRequired(mandatory)
+                        }
+                    )
+                }
+            ) {}
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ScheduleManagerScreen(
     state: AppState,
@@ -8713,9 +8775,10 @@ fun ScheduleManagerScreen(
     val coursesPerSchedule = remember(state.allCourses) {
         state.allCourses.groupBy { it.scheduleId }.mapValues { it.value.size }
     }
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = DockScrollPadding),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    SleepDownSecondaryPageList(
+        contentTopPadding = topPadding,
+        contentBottomPadding = DockScrollPadding,
+        modifier = Modifier.fillMaxSize()
     ) {
         item {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -8733,63 +8796,41 @@ fun ScheduleManagerScreen(
                 state.schedules.forEachIndexed { idx, profile ->
                     val courseCount = coursesPerSchedule[profile.id] ?: 0
                     val isActive = profile.isActive
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(64.dp)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                context.openRegisteredActivity(
-                                    TransitionRouteId.SettingsToSettingsDetail,
-                                    Intent(context, SettingsDetailActivity::class.java)
-                                        .putExtra(SettingsDetailPageExtra, SettingsPage.Schedule.name)
-                                        .putExtra(ScheduleCustomizeIdExtra, profile.id)
-                                )
-                            }
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    profile.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
-                                )
-                                if (isActive) {
-                                    Text(
-                                        "当前",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .clip(RoundedRectangle(6.dp))
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                "$courseCount 门课程",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                    SettingsNavigationRow(
+                        title = profile.name,
+                        subtitle = "$courseCount 门课程",
+                        badgeText = if (isActive) "当前" else null,
+                        onClick = {
+                            context.openRegisteredActivity(
+                                TransitionRouteId.SettingsToSettingsDetail,
+                                Intent(context, SettingsDetailActivity::class.java)
+                                    .putExtra(SettingsDetailPageExtra, SettingsPage.Schedule.name)
+                                    .putExtra(ScheduleCustomizeIdExtra, profile.id)
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (!isActive) {
-                                SettingsActionButton("设为", backdrop, onClick = {
-                                    onActivateSchedule(profile.id, null)
-                                })
-                            }
-                            SettingsActionButton("重命名", backdrop, onClick = {
-                                renameTarget = Pair(profile.id, profile.name)
-                            })
-                            if (!isActive && state.schedules.size > 1) {
-                                SettingsActionButton("删除", backdrop, onClick = {
-                                    deleteTarget = Pair(profile.id, profile.name)
-                                }, destructive = true)
-                            }
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (!isActive) {
+                            SleepDownCapsuleButton(
+                                "设为当前",
+                                onClick = { onActivateSchedule(profile.id, null) }
+                            )
+                        }
+                        SleepDownCapsuleButton(
+                            "重命名",
+                            style = SleepDownActionStyle.Secondary,
+                            onClick = { renameTarget = Pair(profile.id, profile.name) }
+                        )
+                        if (!isActive && state.schedules.size > 1) {
+                            SleepDownCapsuleButton(
+                                "删除",
+                                style = SleepDownActionStyle.Warning,
+                                onClick = { deleteTarget = Pair(profile.id, profile.name) }
+                            )
                         }
                     }
                     if (idx != state.schedules.lastIndex) SettingsDivider()
@@ -8858,7 +8899,8 @@ fun ScheduleNameDialog(
 ) {
     var name by remember { mutableStateOf(initialName) }
     val textColor = glassForegroundColor(config)
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false,
+        securePolicy = com.xiaomanjun.sleepdownschedule.app.config.secureDialogPolicy())) {
         CenterLiquidDialog(backdrop = backdrop, config = config) {
             LiquidDialogHeader(title, onDismiss, backdrop, config, onConfirm = { onConfirm(name.trim()) })
             DialogCapsuleField(name, { name = it }, "课表名称", config, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
@@ -9027,7 +9069,6 @@ fun AboutSettingsScreen(state: AppState, backdrop: Backdrop?) {
 
 private const val SleepDownWebsiteUrl = "https://github.com/zwwd1/gnomon-timetable"
 private const val SleepDownSourceUrl = "https://github.com/zwwd1/gnomon-timetable"
-private const val SleepDownReleasesUrl = "$SleepDownSourceUrl/releases"
 private const val SleepDownIssuesUrl = "$SleepDownSourceUrl/issues"
 private const val SleepDownLicenseUrl = "$SleepDownSourceUrl/blob/main/LICENSE.md"
 private const val AndroidLiquidGlassUrl = "https://github.com/Kyant0/AndroidLiquidGlass"
@@ -9300,10 +9341,11 @@ private fun AboutCreditLinkRow(
 
 @Composable
 fun ChangelogSettingsScreen(
-	state: AppState,
-	backdrop: Backdrop?,
-	onDonate: () -> Unit = {},
-	onPrivacyPolicy: () -> Unit = {}
+    state: AppState,
+    backdrop: Backdrop?,
+    onOpenUpdates: () -> Unit,
+    onDonate: () -> Unit = {},
+    onPrivacyPolicy: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -9331,11 +9373,9 @@ fun ChangelogSettingsScreen(
             }
         }
     }
-    val versionName = remember(context) {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
-        }.getOrDefault("1.0")
-    }
+    val versionName = BuildConfig.VERSION_NAME
+    val updateAvailable by GiteeAppUpdater.updateAvailable.collectAsStateWithLifecycle()
+    val showUpdateBadge by GiteeAppUpdater.showUpdateBadge.collectAsStateWithLifecycle()
     val pageGradient = if (darkTheme) {
         Brush.linearGradient(
             listOf(
@@ -9376,22 +9416,40 @@ fun ChangelogSettingsScreen(
     fun openProjectPage(url: String) {
         context.openInAppProjectPage(url)
     }
+    var showProjectSources by rememberSaveable { mutableStateOf(false) }
+    if (showProjectSources) {
+        LiquidAlertDialog(
+            title = "项目仓库",
+            message = "",
+            actions = listOf(LiquidAlertAction("完成", LiquidAlertActionStyle.Primary) { showProjectSources = false }),
+            backdrop = backdrop, config = state.config,
+            forceCenter = false, centerTitle = true,
+            onDismissRequest = { showProjectSources = false },
+            messageContent = {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ProjectSourceTile("GitHub", R.drawable.ic_github, MaterialTheme.colorScheme.onSurface, Modifier.weight(1f)) {
+                        showProjectSources = false
+                        openProjectPage(SleepDownSourceUrl)
+                    }
+                    ProjectSourceTile("Gitee", R.drawable.ic_gitee, ComposeColor(0xFFC71D23), Modifier.weight(1f)) {
+                        showProjectSources = false
+                        openProjectPage("https://gitee.com/zwwd1")
+                    }
+                }
+            }
+        )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(pageGradient)
     ) {
-        LazyColumn(
+        SleepDownSecondaryPageList(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = topPadding,
-                bottom = DockScrollPadding
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentTopPadding = topPadding,
+            contentBottomPadding = DockScrollPadding
         ) {
             item(key = "about-hero") {
                 AboutHero(
@@ -9409,34 +9467,38 @@ fun ChangelogSettingsScreen(
             item(key = "about-actions") {
                 AboutGlassPanel(darkTheme = darkTheme, modifier = Modifier.fillMaxWidth()) {
                     SettingsNavigationRow(
-                        "下载新版",
-                        "前往 GitHub Releases 查看版本并下载安装包",
-                        onClick = { openProjectPage(SleepDownReleasesUrl) }
+                        "检查更新",
+                        "版本检查、后台下载与提醒设置",
+                        iconRes = R.drawable.ic_refresh,
+                        notificationDescription = "有新版".takeIf { updateAvailable && showUpdateBadge },
+                        onClick = onOpenUpdates
                     )
                     SettingsDivider()
                     SettingsNavigationRow(
                         "项目官网",
-                        "查看完整功能、截图与使用说明",
+                        "查看功能介绍、界面截图与使用说明",
                         onClick = { openProjectPage(SleepDownWebsiteUrl) }
                     )
                     SettingsDivider()
                     SettingsNavigationRow(
                         "项目仓库",
-                        "查看源码、版本与开发记录",
-                        onClick = { openProjectPage(SleepDownSourceUrl) }
+                        "查看源代码、公开版本与开发记录",
+                        onClick = { showProjectSources = true }
                     )
+                    SettingsDivider()
+                    SettingsNavigationRow("捐赠支持", "查看 Epiphany 的赞赏码与致谢", onClick = onDonate)
                     SettingsDivider()
                     SettingsNavigationRow(
                         "问题反馈",
-                        "遇到问题或有建议时告诉我们",
+                        "遇到问题或有改进建议时到这里反馈",
                         onClick = { openProjectPage(SleepDownIssuesUrl) }
                     )
                     SettingsDivider()
-					SettingsNavigationRow(
-							"隐私政策",
-							"了解数据处理、权限用途与个人信息权利",
-							onClick = onPrivacyPolicy
-						)
+                    SettingsNavigationRow(
+                        "隐私政策",
+                        "了解数据处理、权限用途与个人信息权利",
+                        onClick = onPrivacyPolicy
+                    )
                 }
             }
 
@@ -9569,6 +9631,22 @@ fun ChangelogSettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ProjectSourceTile(name: String, iconRes: Int, color: ComposeColor, modifier: Modifier, onClick: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Column(
+        modifier.clip(RoundedRectangle(17.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .075f))
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                onClick()
+            }.padding(vertical = 15.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(painterResource(iconRes), null, Modifier.size(28.dp), tint = color)
+        Text(name, style = MaterialTheme.typography.labelLarge)
     }
 }
 

@@ -59,16 +59,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
 import com.kyant.shapes.RoundedRectangle
 import com.kyant.shapes.Capsule
-import androidx.compose.material3.Icon
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.AppIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
@@ -242,26 +240,21 @@ internal fun CourseManagementScreen(
     val activity = transitionActivity
     var hiddenGroupKey by remember { mutableStateOf<String?>(null) }
 
-    BackHandler(onBack = onBack)
+    val embeddedBack = com.xiaomanjun.sleepdownschedule.core.ui.designsystem.predictiveOverlayBack(activity == null, onBack)
     Box(
-        Modifier.fillMaxSize()
+        Modifier.fillMaxSize().then(embeddedBack)
     ) {
         if (groups.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("当前课表还没有课程", color = foreground.copy(alpha = 0.62f))
             }
         } else {
-            LazyVerticalStaggeredGrid(
+            SleepDownSecondaryPageList(
                 columns = StaggeredGridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = 12.dp,
-                    top = detailContentTopPadding() + 8.dp,
-                    end = 12.dp,
-                    bottom = 16.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalItemSpacing = 8.dp
+                contentTopPadding = detailContentTopPadding() + 8.dp,
+                contentBottomPadding = 16.dp,
+                gap = 8.dp
             ) {
                 staggeredItems(groups, key = ManagedCourseGroup::key) { group ->
                     ManagedCourseListCard(
@@ -477,7 +470,7 @@ internal fun HomeMenuActivitySourceFallback(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        listOf("日视图 / 周视图", "添加单节课", "课程管理", "手动导入课表", "教务系统导入", "课表设置")
+        listOf("日视图 / 周视图", "手动添加一节课", "课程管理", "从文件或文本导入", "从学校教务导入", "课表设置")
             .forEachIndexed { index, label ->
                 Row(
                     Modifier.fillMaxWidth().height(42.dp),
@@ -655,7 +648,7 @@ internal fun CourseManagementDetailPage(
         // Centered dialogs and their action capsules resolve LocalCenteredDialogSceneBackdrop.
         // The Miuix scaffold hosts them as a sibling of the complete page producer, so every layer
         // can be sampled without allowing the dialog subtree to feed itself back into RenderThread.
-        LazyColumn(
+        SleepDownSecondaryPageList(
             state = listState,
             // The explicit modifier is the only Miuix path that still responds when a single
             // arrangement fits entirely in the viewport; disable the theme factory to avoid a
@@ -665,16 +658,8 @@ internal fun CourseManagementDetailPage(
                 .fillMaxSize()
                 .imePadding()
                 .overScrollVertical(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                // The centered compact title is wider/taller than the history-page title. Give
-                // the first card a real clear band below it instead of letting the top-gradient
-                // overlay visually crop the color heading.
-                top = detailContentTopPadding() + 24.dp,
-                end = 16.dp,
-                bottom = 30.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentTopPadding = detailContentTopPadding() + 24.dp,
+            contentBottomPadding = 30.dp
         ) {
             item(key = "course-identity") {
                 CourseIdentityCard(

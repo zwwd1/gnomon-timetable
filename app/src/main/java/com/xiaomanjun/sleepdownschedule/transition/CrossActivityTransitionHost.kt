@@ -5,7 +5,7 @@ import com.xiaomanjun.sleepdownschedule.core.ui.settings.DetailActivityFloatingO
 import com.xiaomanjun.sleepdownschedule.core.ui.settings.LocalDetailActivityFloatingOverlayHost
 
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.predictiveOverlayBack
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -77,8 +77,10 @@ fun CrossActivityTransitionHost(
                 LaunchedEffect(sessionId) {
                     ActivityTransitionCoordinator.markOpen(sessionId)
                 }
-                BackHandler(enabled = handleSystemBack, onBack = requestClose)
-                content(requestClose)
+                val backGesture = predictiveOverlayBack(active = handleSystemBack, onDismiss = requestClose)
+                Box(Modifier.fillMaxSize().then(backGesture)) {
+                    content(requestClose)
+                }
             } else AnchoredDetailActivityMorph(
                 sourceBounds = openingAnchor?.boundsInWindow,
                 collapseBounds = returnAnchor?.boundsInWindow,

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "switches": {
+    "forceUpdates": true,
+    "iconAnimations": true,
+    "liveActivities": true,
+    "ai": true,
+    "fireworks": true,
+    "presence": true
+  },
+  "notices": [],
+  "recommendedAccent": null,
+  "accents": [],
+  "donations": {
+    "published": false,
+    "title": "感谢每一份支持",
+    "message": "谢谢你陪这张课表一起变好。",
+    "entries": []
+  },
+  "supporterBadges": [],
+  "presenceBaseUrl": null
+}

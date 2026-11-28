@@ -29,7 +29,8 @@ internal data class AutoRefreshOutcome(
     val success: Boolean,
     val message: String,
     val profile: AutoRefreshScheduleProfile? = null,
-    val retryable: Boolean = false
+    val retryable: Boolean = false,
+    val requiresAuthentication: Boolean = false
 )
 
 internal object AutoRefreshScheduleCoordinator {

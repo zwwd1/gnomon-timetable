@@ -170,11 +170,12 @@ internal object WidgetBackgroundRenderer {
         pixelLimit: Float = MaxBackgroundPixels
     ): WidgetBackgroundResult? {
         val uri = appearance.wallpaperUri?.takeIf { appearance.enabled } ?: return null
+        val fontScale = context.resources.configuration.fontScale
         val cacheKey = listOf(
             uri, appearance.updatedAt, appearance.centerX, appearance.centerY, appearance.scale,
             appearance.blurDp, appearance.brightness, appearance.variant, size.widthDp, size.heightDp,
             courseCount, darkMode, dayCourseCounts.joinToString(","), coursesMetrics,
-            todayTomorrowMetrics, drawContentSurfaces, pixelLimit
+            todayTomorrowMetrics, drawContentSurfaces, pixelLimit, fontScale
         ).joinToString("|")
         synchronized(cache) { cache[cacheKey]?.let { return it } }
         val source = loadSampledBitmap(context, uri.toUri(), 1800) ?: return null
@@ -189,34 +190,32 @@ internal object WidgetBackgroundRenderer {
             createBlurredWallpaperBitmap(crop, appearance.blurDp.roundToInt().coerceAtLeast(1)) ?: crop
         } else crop
         val base = applyBrightness(blurred, appearance.brightness)
-        val result = if (!drawContentSurfaces) {
-            renderPlain(base)
-        } else {
-            when (appearance.type) {
-                WidgetAppearanceVariant.COURSES_LARGE,
-                WidgetAppearanceVariant.COURSES_SQUARE -> renderCourses(
-                    base,
+        val result = when (appearance.type) {
+            WidgetAppearanceVariant.COURSES_LARGE,
+            WidgetAppearanceVariant.COURSES_SQUARE -> renderCourses(
+                base,
+                size,
+                courseCount,
+                coursesMetrics ?: coursesWidgetLayoutMetrics(
                     size,
-                    courseCount,
-                    coursesMetrics ?: coursesWidgetLayoutMetrics(
-                        size,
-                        if (appearance.type == WidgetAppearanceVariant.COURSES_SQUARE) {
-                            TodayWidgetVariant.SQUARE
-                        } else {
-                            TodayWidgetVariant.LARGE
-                        },
-                        courseCount
-                    )
-                )
-                WidgetAppearanceVariant.TODAY_TOMORROW -> renderTodayTomorrow(
-                    base,
-                    size,
-                    dayCourseCounts,
-                    todayTomorrowMetrics ?: todayTomorrowWidgetLayoutMetrics(size)
-                )
-                WidgetAppearanceVariant.WEEK_SCHEDULE,
-                WidgetAppearanceVariant.TODAY_ASSISTANT -> renderPlain(base)
-            }
+                    if (appearance.type == WidgetAppearanceVariant.COURSES_SQUARE) {
+                        TodayWidgetVariant.SQUARE
+                    } else {
+                        TodayWidgetVariant.LARGE
+                    },
+                    courseCount
+                ),
+                drawContentSurfaces
+            )
+            WidgetAppearanceVariant.TODAY_TOMORROW -> renderTodayTomorrow(
+                base,
+                size,
+                dayCourseCounts,
+                todayTomorrowMetrics ?: todayTomorrowWidgetLayoutMetrics(size),
+                drawContentSurfaces
+            )
+            WidgetAppearanceVariant.WEEK_SCHEDULE,
+            WidgetAppearanceVariant.TODAY_ASSISTANT -> renderPlain(base, size, appearance.type, fontScale)
         }
         result.bitmap.setHasAlpha(false)
         base.recycle()
@@ -255,7 +254,8 @@ internal object WidgetBackgroundRenderer {
         base: Bitmap,
         size: WidgetRenderSize,
         count: Int,
-        metrics: CoursesWidgetLayoutMetrics
+        metrics: CoursesWidgetLayoutMetrics,
+        drawContentSurfaces: Boolean
     ): WidgetBackgroundResult {
         val sx = base.width / size.widthDp.toFloat()
         val sy = base.height / size.heightDp.toFloat()
@@ -266,7 +266,7 @@ internal object WidgetBackgroundRenderer {
             metrics.verticalPaddingDp + metrics.headerHeightDp + metrics.courseTopMarginDp
         ).toFloat()
         val regions = when {
-            count <= 0 -> emptyList()
+            count <= 0 || !drawContentSurfaces -> emptyList()
             metrics.useGrid -> {
                 val columnGap = 4f
                 val cellWidth = (right - left - columnGap) / 2f
@@ -283,9 +283,20 @@ internal object WidgetBackgroundRenderer {
                 rect(left, rowTop, right, rowTop + metrics.groupHeightDp)
             }
         }
+        val padding = metrics.verticalPaddingDp.toFloat()
+        val header = rect(left, padding, right, padding + metrics.headerHeightDp)
+        val bodyBottom = size.heightDp - padding
+        val emptyCenter = (top + bodyBottom) / 2f
+        val body = when {
+            count <= 0 -> listOf(rect(left, maxOf(top, emptyCenter - 16f), right, minOf(bodyBottom, emptyCenter + 16f)))
+            !drawContentSurfaces -> listOf(rect(left, top, right, bodyBottom))
+            else -> emptyList()
+        }
         return renderCardSurfaces(
             base = base,
             regions = regions,
+            header = header,
+            exposedBody = body,
             cornerRadiusX = metrics.groupCornerRadiusDp * sx,
             cornerRadiusY = metrics.groupCornerRadiusDp * sy,
             sx = sx,
@@ -297,7 +308,8 @@ internal object WidgetBackgroundRenderer {
         base: Bitmap,
         size: WidgetRenderSize,
         dayCourseCounts: List<Int>,
-        metrics: TodayTomorrowWidgetLayoutMetrics
+        metrics: TodayTomorrowWidgetLayoutMetrics,
+        drawContentSurfaces: Boolean
     ): WidgetBackgroundResult {
         val sx = base.width / size.widthDp.toFloat()
         val sy = base.height / size.heightDp.toFloat()
@@ -308,8 +320,28 @@ internal object WidgetBackgroundRenderer {
         val contentWidthDp = size.widthDp - metrics.horizontalPaddingDp * 2f - metrics.columnGapDp
         val columnWidthDp = contentWidthDp / 2f
         val counts = List(2) { dayCourseCounts.getOrNull(it).orZero() }
+        fun rect(l: Float, t: Float, r: Float, b: Float) = RectF(l * sx, t * sy, r * sx, b * sy)
+        val left = metrics.horizontalPaddingDp.toFloat()
+        val right = size.widthDp - left
+        val padding = metrics.verticalPaddingDp.toFloat()
+        val bodyBottom = size.heightDp - padding
+        val headerBottom = padding + metrics.headerHeightDp
+        val dayHeaderTop = headerBottom + metrics.headerGapDp
+        val exposedBody = buildList {
+            add(rect(left, dayHeaderTop, right, dayHeaderTop + metrics.dayHeaderHeightDp))
+            counts.forEachIndexed { dayIndex, count ->
+                val columnLeft = left + dayIndex * (columnWidthDp + metrics.columnGapDp)
+                val emptyCenter = (contentTopDp + bodyBottom) / 2f
+                if (count == 0) {
+                    add(rect(columnLeft, maxOf(contentTopDp, emptyCenter - 14f),
+                        columnLeft + columnWidthDp, minOf(bodyBottom, emptyCenter + 14f)))
+                } else if (!drawContentSurfaces) {
+                    add(rect(columnLeft, contentTopDp, columnLeft + columnWidthDp, bodyBottom))
+                }
+            }
+        }
         val regions = buildList {
-            repeat(2) { dayIndex ->
+            if (drawContentSurfaces) repeat(2) { dayIndex ->
                 val columnLeftDp = metrics.horizontalPaddingDp +
                     dayIndex * (columnWidthDp + metrics.columnGapDp)
                 repeat(counts[dayIndex].coerceAtMost(metrics.maxCoursesPerDay)) { rowIndex ->
@@ -329,6 +361,8 @@ internal object WidgetBackgroundRenderer {
         return renderCardSurfaces(
             base = base,
             regions = regions,
+            header = rect(left, padding, right, headerBottom),
+            exposedBody = exposedBody,
             cornerRadiusX = metrics.rowCornerRadiusDp * sx,
             cornerRadiusY = metrics.rowCornerRadiusDp * sy,
             sx = sx,
@@ -339,6 +373,8 @@ internal object WidgetBackgroundRenderer {
     private fun renderCardSurfaces(
         base: Bitmap,
         regions: List<RectF>,
+        header: RectF,
+        exposedBody: List<RectF>,
         cornerRadiusX: Float,
         cornerRadiusY: Float,
         sx: Float,
@@ -354,6 +390,12 @@ internal object WidgetBackgroundRenderer {
             Color.argb(190, 255, 255, 255)
         } else {
             Color.argb(170, 0, 0, 0)
+        }
+        val headerSecondary = if (darkBackground) Color.argb(200, 255, 255, 255) else secondary
+        val feather = (12f * minOf(sx, sy)).roundToInt().coerceAtLeast(1)
+        maskTextRegion(output, header, feather, darkBackground, primary, headerSecondary)
+        exposedBody.forEach {
+            maskTextRegion(output, it, feather, darkBackground, primary, headerSecondary)
         }
         val cardBackgrounds = if (regions.isEmpty()) {
             emptyList()
@@ -376,11 +418,7 @@ internal object WidgetBackgroundRenderer {
         return WidgetBackgroundResult(
             bitmap = output,
             header = primary,
-            headerSecondary = if (darkBackground) {
-                Color.argb(200, 255, 255, 255)
-            } else {
-                Color.argb(170, 0, 0, 0)
-            },
+            headerSecondary = headerSecondary,
             content = List(regions.size) { primary },
             contentSecondary = List(regions.size) { secondary },
             accent = if (darkBackground) Color.rgb(98, 181, 255) else Color.rgb(0, 110, 220),
@@ -498,7 +536,12 @@ internal object WidgetBackgroundRenderer {
         drawCenteredEdgeHighlight(top = false, alpha = if (darkBackground) 92 else 72)
     }
 
-    private fun renderPlain(base: Bitmap): WidgetBackgroundResult {
+    private fun renderPlain(
+        base: Bitmap,
+        size: WidgetRenderSize,
+        type: WidgetAppearanceVariant,
+        fontScale: Float
+    ): WidgetBackgroundResult {
         val output = base.copy(Bitmap.Config.ARGB_8888, true)
         val darkBackground = luminance(
             base,
@@ -506,15 +549,68 @@ internal object WidgetBackgroundRenderer {
         ) < 0.48
         val primary = if (darkBackground) Color.WHITE else Color.rgb(17, 17, 17)
         val secondary = if (darkBackground) Color.argb(195, 255, 255, 255) else Color.argb(170, 0, 0, 0)
+        val accent = if (darkBackground) Color.rgb(98, 181, 255) else Color.rgb(0, 110, 220)
+        val sx = base.width / size.widthDp.toFloat()
+        val sy = base.height / size.heightDp.toFloat()
+        val feather = (12f * minOf(sx, sy)).roundToInt().coerceAtLeast(1)
+        fun mask(l: Float, t: Float, r: Float, b: Float, vararg textColors: Int) {
+            maskTextRegion(output, RectF(l * sx, t * sy, r * sx, b * sy),
+                feather, darkBackground, *textColors)
+        }
+        if (type == WidgetAppearanceVariant.WEEK_SCHEDULE) {
+            val metrics = weekWidgetLayoutMetrics(size, fontScale)
+            val padding = metrics.paddingDp.toFloat()
+            val right = size.widthDp - padding
+            val headingBottom = padding + metrics.headerHeightDp
+            val weekdaysBottom = headingBottom + metrics.weekdayHeaderHeightDp + 3f
+            mask(padding, padding, right, headingBottom, primary, secondary)
+            mask(padding, headingBottom, right, weekdaysBottom, primary, secondary, accent)
+            mask(padding, weekdaysBottom, padding + metrics.periodLabelWidthDp + 3f,
+                size.heightDp - padding, secondary)
+        } else {
+            val metrics = assistantWidgetLayoutMetrics(size, fontScale)
+            val left = metrics.horizontalPaddingDp.toFloat()
+            val right = size.widthDp - left
+            val padding = metrics.verticalPaddingDp.toFloat()
+            // 今日助手的两组文字靠中线排列，中间分隔留有上下各 17dp 的空隙。
+            val center = size.heightDp / 2f
+            mask(left, padding, right, center - 17f, primary, secondary, accent)
+            mask(left, center + 17f, right, size.heightDp - padding, primary, secondary)
+        }
         return WidgetBackgroundResult(
             output,
             primary,
             secondary,
             listOf(primary),
             listOf(secondary),
-            if (darkBackground) Color.rgb(98, 181, 255) else Color.rgb(0, 110, 220),
+            accent,
             darkBackground
         )
+    }
+
+    private fun maskTextRegion(
+        bitmap: Bitmap,
+        rect: RectF,
+        feather: Int,
+        darken: Boolean,
+        vararg textColors: Int
+    ) {
+        val left = floor(rect.left).toInt().coerceIn(0, bitmap.width)
+        val top = floor(rect.top).toInt().coerceIn(0, bitmap.height)
+        val right = ceil(rect.right).toInt().coerceIn(0, bitmap.width)
+        val bottom = ceil(rect.bottom).toInt().coerceIn(0, bitmap.height)
+        if (left >= right || top >= bottom) return
+
+        val x = (left - feather).coerceAtLeast(0)
+        val y = (top - feather).coerceAtLeast(0)
+        val width = (right + feather).coerceAtMost(bitmap.width) - x
+        val height = (bottom + feather).coerceAtMost(bitmap.height) - y
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, x, y, width, height)
+        val region = WidgetTextRegion(left - x, top - y, right - x, bottom - y)
+        if (maskWidgetTextPixels(pixels, width, height, region, feather, darken, textColors)) {
+            bitmap.setPixels(pixels, 0, width, x, y, width, height)
+        }
     }
 
     private fun luminance(bitmap: Bitmap, region: RectF): Double {
@@ -532,13 +628,7 @@ internal object WidgetBackgroundRenderer {
         return if (count == 0) 0.5 else total / count
     }
 
-    internal fun relativeLuminance(color: Int): Double {
-        fun channel(raw: Int): Double {
-            val value = raw / 255.0
-            return if (value <= 0.04045) value / 12.92 else Math.pow((value + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * channel(Color.red(color)) + 0.7152 * channel(Color.green(color)) + 0.0722 * channel(Color.blue(color))
-    }
+    internal fun relativeLuminance(color: Int): Double = widgetRelativeLuminance(color)
 
     internal fun contrastRatio(first: Int, second: Int): Double {
         val a = relativeLuminance(first); val b = relativeLuminance(second)

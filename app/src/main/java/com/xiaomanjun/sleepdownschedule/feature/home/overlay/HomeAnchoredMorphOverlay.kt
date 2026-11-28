@@ -19,7 +19,7 @@ import com.xiaomanjun.sleepdownschedule.feature.course.editor.courseEditorOpenin
 import com.xiaomanjun.sleepdownschedule.feature.course.editor.courseEditorTaperTransform
 
 import android.os.Build
-import androidx.activity.compose.BackHandler
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.predictiveOverlayBack
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -51,7 +51,7 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.Icon
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.AppIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1072,6 +1072,7 @@ internal fun HomeAnchoredMorphOverlayHost(
     suppressClose: Boolean = false,
     onSilentDisposed: () -> Unit = {},
     personalizePreviewProgress: Float = 0f,
+    personalizePreview: (@Composable (Modifier) -> Unit)? = null,
     sourceContent: @Composable BoxScope.(HomeAnchoredOverlayKind, Modifier) -> Unit,
     personalizeContent: @Composable (Modifier) -> Unit
 ) {
@@ -1205,7 +1206,7 @@ internal fun HomeAnchoredMorphOverlayHost(
     }
 
     val shownRequest = request ?: renderedRequest
-    BackHandler(enabled = shownRequest != null) {
+    val backGesture = predictiveOverlayBack(active = request != null) {
         latestOnDismissRequest()
     }
 
@@ -1213,6 +1214,7 @@ internal fun HomeAnchoredMorphOverlayHost(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { rootSize = it }
+            .then(backGesture)
     ) {
         val shown = shownRequest ?: return@Box
         if (rootSize.width <= 0 || rootSize.height <= 0) return@Box
@@ -1238,7 +1240,15 @@ internal fun HomeAnchoredMorphOverlayHost(
                     rootSize = rootSize,
                     density = density.density,
                     adaptiveMetrics = adaptiveMetrics
-                )
+                ).let { centered ->
+                    if (personalizePreview == null || adaptiveMetrics.isLargeScreen) centered
+                    else {
+                        val bounds = adaptiveMetrics.contentRectPx(rootSize, density.density)
+                        val bottom = bounds.bottom - 9f * density.density
+                        val height = minOf(centered.height, bounds.height * .57f)
+                        Rect(centered.left, bottom - height, centered.right, bottom)
+                    }
+                }
             }
         }
         LaunchedEffect(shown.kind, targetRect) {
@@ -1257,6 +1267,7 @@ internal fun HomeAnchoredMorphOverlayHost(
                 config = config,
                 adaptiveMetrics = adaptiveMetrics,
                 previewProgress = personalizePreviewProgress,
+                preview = personalizePreview.takeUnless { adaptiveMetrics.isLargeScreen },
                 contentMounted = panelContentPrepared,
                 onContentLaidOut = {},
                 onDismissRequest = { latestOnDismissRequest() },
@@ -1620,6 +1631,7 @@ private fun BoxScope.HomePersonalizationAnimatedOverlay(
     config: ScheduleConfigEntity,
     adaptiveMetrics: HomeAdaptiveMetrics,
     previewProgress: Float,
+    preview: (@Composable (Modifier) -> Unit)?,
     contentMounted: Boolean,
     onContentLaidOut: () -> Unit,
     onDismissRequest: () -> Unit,
@@ -1856,6 +1868,23 @@ private fun BoxScope.HomePersonalizationAnimatedOverlay(
                 onClick = onDismissRequest
             )
     )
+
+    if (preview != null && motionState.phase != HomeAnchoredOverlayPhase.Preparing) {
+        val contentBounds = adaptiveMetrics.contentRectPx(rootSize, density.density)
+        val top = contentBounds.top + with(density) { 10.dp.toPx() }
+        val height = (targetRect.top - top - with(density) { 12.dp.toPx() }).coerceAtLeast(1f)
+        val width = minOf(targetRect.width, height * rootSize.width / rootSize.height.coerceAtLeast(1))
+        preview(
+            Modifier.offset { IntOffset((contentBounds.center.x - width / 2).roundToInt(), top.roundToInt()) }
+                .size(with(density) { width.toDp() }, with(density) { height.toDp() })
+                .graphicsLayer {
+                    val reveal = geometry.value.expansionProgress.coerceIn(0f, 1f)
+                    alpha = reveal
+                    scaleX = .88f + .12f * reveal
+                    scaleY = scaleX
+                }
+        )
+    }
 
     if (showAura && backdrop != null) {
         val auraAlphaProvider = {

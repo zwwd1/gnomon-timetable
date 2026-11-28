@@ -19,17 +19,18 @@ val releaseStorePassword = releaseSecret("sleepdown.releaseStorePassword", "SLEE
 val releaseKeyAlias = releaseSecret("sleepdown.releaseKeyAlias", "SLEEPDOWN_RELEASE_KEY_ALIAS")
 val releaseKeyPassword = releaseSecret("sleepdown.releaseKeyPassword", "SLEEPDOWN_RELEASE_KEY_PASSWORD")
 val remoteConfigSecret = releaseSecret("sleepdown.remoteConfigSecret", "SLEEPDOWN_REMOTE_CONFIG_SECRET").orEmpty()
-val sleepDownVersionName = "1.2.22"
-val donationInput=providers.environmentVariable("SCVTC_DONATION_PNG").orNull
+val sleepDownVersionName = "1.2.23"
+val donationInput = providers.environmentVariable("SCVTC_DONATION_PNG").orNull?.let(::file)
+    ?: file("D:/SCVTC-Android/local-builds/zhixue-app-build/generated/campus-donation/epiphany-donation.png").takeIf { it.isFile }
 val donationAssets=layout.buildDirectory.dir("generated/campus-donation")
 val stageCampusDonation=tasks.register("stageCampusDonation") {
     inputs.property("included",donationInput!=null)
-    if(donationInput!=null)inputs.file(file(donationInput))
+    if(donationInput!=null)inputs.file(donationInput)
     outputs.dir(donationAssets)
     doLast {
         val destination=donationAssets.get().asFile.resolve("epiphany-donation.png")
         if(donationInput==null)destination.delete()
-        else{destination.parentFile.mkdirs();file(donationInput).copyTo(destination,overwrite=true)}
+        else{destination.parentFile.mkdirs();donationInput.copyTo(destination,overwrite=true)}
     }
 }
 val skipReleaseResourceShrink = providers.gradleProperty("sleepdown.skipReleaseResourceShrink")
@@ -78,10 +79,9 @@ android {
         applicationId = "cn.scvtc.campus.preview"
         minSdk = 33
         targetSdk = 36
-        versionCode = 35
+        versionCode = 36
         versionName = sleepDownVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "SLEEPDOWN_API_BASE_URL", "\"https://api.sleepdownschedule.cn\"")
         buildConfigField(
             "boolean",
             "SLEEPDOWN_LARGE_GLASS_EXPERIMENT",

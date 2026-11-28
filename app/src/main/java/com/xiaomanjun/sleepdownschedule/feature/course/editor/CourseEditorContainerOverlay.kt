@@ -22,7 +22,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
-import androidx.activity.compose.BackHandler
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.predictiveOverlayBack
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -431,7 +431,7 @@ internal fun CourseEditorContainerOverlayHost(
     val deleteEditedCourse = remember(shownRequest.targetWeek, onDelete) {
         { courses: List<CourseEntity> -> onDelete(courses, shownRequest.targetWeek) }
     }
-    BackHandler(enabled = isOverlayActive) {
+    val backGesture = predictiveOverlayBack(active = isOverlayActive) {
         dismissEditor()
     }
 
@@ -661,6 +661,7 @@ internal fun CourseEditorContainerOverlayHost(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { rootSize = it }
+            .then(backGesture)
     ) {
         Box(
             modifier = Modifier

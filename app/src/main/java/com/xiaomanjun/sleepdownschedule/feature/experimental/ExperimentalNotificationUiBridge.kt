@@ -146,7 +146,6 @@ internal fun ExperimentalNotificationPreview(
             else -> "测试实时活动"
         },
         backdrop = backdrop,
-        glowing = true,
         destructive = deletingTest,
         badgeText = if (deletingTest) null else state.selected.badgeText,
         onClick = {

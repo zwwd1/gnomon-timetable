@@ -181,7 +181,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.AppIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
@@ -745,8 +745,7 @@ internal fun SinglePillWeekScheduleScreen(
                                             com.xiaomanjun.sleepdownschedule.SettingsDetailActivity::class.java)
                                             .putExtra("settings_page", "Schedule").putExtra("schedule_customize_id", state.config.id)
                                             .putExtra("schedule_period_index", period.periodIndex))
-                                    }
-                                    .homeSwitchGroup(),
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -1552,17 +1551,17 @@ private fun WeekdayHeaderLabels(
 
 @Composable
 fun WeekHeaderPill(backdrop: Backdrop?, config: ScheduleConfigEntity, selected: Boolean, content: @Composable () -> Unit) {
+    val lightGlass = glassUsesLightStyle(config)
+    val wallpaperGlass = backdrop != null && config.hasAnyWallpaper()
+    val tokens = homeHeaderGlassTokens(lightGlass, config.homeChromeBlurScale)
     GlassSurface(
         backdrop = backdrop,
         config = config,
         modifier = Modifier.fillMaxSize(),
         shape = Capsule(),
-        tokens = homeHeaderGlassTokens(
-            lightGlass = glassUsesLightStyle(config),
-            blurScale = config.homeChromeBlurScale
-        ),
+        tokens = if (wallpaperGlass && lightGlass) tokens.copy(surfaceAlpha = tokens.surfaceAlpha * 0.55f) else tokens,
         selected = selected,
-        baseSurfaceColorOverride = if (glassUsesLightStyle(config)) HomeLightGlassSurfaceColor else null,
+        baseSurfaceColorOverride = if (lightGlass) HomeLightGlassSurfaceColor else null,
         content = content
     )
 }
@@ -3324,7 +3323,6 @@ fun WeekCourseBlock(
     val baseModifier = Modifier
         .fillMaxWidth()
         .height(height)
-        .homeSwitchGroup(cardOrderFraction)
     val realLandingLiftPx = with(density) { 8.dp.toPx() }
     val tailTransformActive =
         layerOffset?.isRunning == true || layerOffset?.value != 0f ||

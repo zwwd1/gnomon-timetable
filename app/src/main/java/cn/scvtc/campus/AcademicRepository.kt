@@ -38,8 +38,10 @@ internal object AcademicRepository {
     }
     suspend fun refresh(app:CourseScheduleApp,account:String):Boolean=withContext(Dispatchers.IO) { ScvtcNativeBridge.readSession {
         require(account.isNotBlank())
-        CampusSyncStatus.begin(app,account,"成绩与学分",cached(app,account)?.fetchedAt?:0)
-        CampusSyncStatus.phase(SyncStage.AUTHENTICATING,"正在认证学校账号…")
+        val syncStatus = CampusSyncStatus.academic
+        val syncPreferences = CampusSyncStatus.preferences(app)
+        syncStatus.begin(syncPreferences, account, cached(app,account)?.fetchedAt ?: 0)
+        syncStatus.phase(SyncStage.AUTHENTICATING,"正在认证学校账号…")
         mutableState.value=AcademicReadState(account,"正在认证学校账号…",true)
         try {
             val memory=OfficialLoginMemory(app)
@@ -51,7 +53,7 @@ internal object AcademicRepository {
             val snapshot=session.withSession(account){student->
                 memory.confirmed(student.account)
                 mutableState.value=AcademicReadState(account,"正在逐页读取成绩与学分…",true)
-                CampusSyncStatus.phase(SyncStage.READING,"正在读取成绩与学分…")
+                syncStatus.phase(SyncStage.READING,"正在读取成绩与学分…")
                 val term=api.calendar().first.semester
                 val grades=api.service("grades",account,term).records
                 val gradeTime=System.currentTimeMillis()
@@ -71,18 +73,18 @@ internal object AcademicRepository {
                 AcademicSnapshot(account,term,(terms+grades.mapNotNull{it.fields["学期"]}).distinct().sortedDescending(),grades,requirement,gradeTime,requirementAt)
             }
             mutableState.value=AcademicReadState(account,"正在加密保存本机记录…",true)
-            CampusSyncStatus.phase(SyncStage.WRITING,"正在保存成绩与学分…")
+            syncStatus.phase(SyncStage.WRITING,"正在保存成绩与学分…")
             save(app,memory,snapshot)
-            if(requirementUpdated)CampusSyncStatus.success(app,snapshot.fetchedAt)
-            else CampusSyncStatus.partial(app,snapshot.fetchedAt,"成绩已更新；毕业学分未更新，保留上次记录")
+            if(requirementUpdated)syncStatus.success(syncPreferences,snapshot.fetchedAt)
+            else syncStatus.partial(syncPreferences,snapshot.fetchedAt,"成绩已更新；毕业学分未更新，保留上次记录")
             mutableState.value=AcademicReadState(account,if(requirementUpdated)"已同步 ${snapshot.grades.size} 条真实成绩；毕业要求来自学校接口" else "已同步 ${snapshot.grades.size} 条成绩；毕业要求未更新，保留已有信息")
             true
         } catch(e:CancellationException){
-            CampusSyncStatus.phase(SyncStage.CACHE,"已停止 · 使用本机缓存")
+            syncStatus.phase(SyncStage.CACHE,"已停止 · 使用本机缓存")
             mutableState.value=AcademicReadState(account,"读取已停止；保留上次缓存")
             throw e
         } catch(e:Exception){
-            CampusSyncStatus.failure(app,e is JwxtAuthenticationRequired)
+            syncStatus.failure(app,e is JwxtAuthenticationRequired)
             mutableState.value=AcademicReadState(account,if(e is JwxtAuthenticationRequired)"需要补充学校认证；保留上次缓存" else "读取未完成；保留上次缓存，请稍后重试",authRequired=e is JwxtAuthenticationRequired)
             false
         }

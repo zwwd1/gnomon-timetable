@@ -2,6 +2,7 @@ package com.xiaomanjun.sleepdownschedule.feature.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,22 +20,22 @@ import com.xiaomanjun.sleepdownschedule.model.*
 
 @Composable
 internal fun PeriodSchemeRecovery(state: AppState, backdrop: Backdrop?, config: ScheduleConfigEntity,
-    topPadding: Dp, leadingContent: @Composable () -> Unit, onDraftChange: (SchedulePeriodSchemesDraft) -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(
-        start = 16.dp, end = 16.dp, top = topPadding + 12.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    topPadding: Dp, leadingContent: LazyListScope.() -> Unit, onDraftChange: (SchedulePeriodSchemesDraft) -> Unit) {
+    SleepDownSecondaryPageList(topPadding + 12.dp, 32.dp, Modifier.fillMaxSize()) {
         leadingContent()
-        SettingsGroup(backdrop, state.config) {
-            Text("这张课表还没有作息方案", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
-            Text("可以保留已知时间，建立一套可逐节填写的作息。未知时间会留空。", Modifier.padding(horizontal = 16.dp))
-            DialogLiquidButton(backdrop, "建立作息", {
-                val id = -1L
-                val times = periodSkeleton(config, state.periods.filter { it.scheduleId == config.id }).map {
-                    PeriodSchemeTimeEntity(id, it.periodIndex, it.startTime, it.endTime)
-                }
-                onDraftChange(SchedulePeriodSchemesDraft(listOf(PeriodSchemeDraft(
-                    PeriodSchemeEntity(id = id, scheduleId = config.id, name = "日常作息", isActive = true), times)), id))
-            }, modifier = Modifier.padding(16.dp))
+        item(key = "scheme-recovery") {
+            SettingsGroup(backdrop, state.config) {
+                Text("这张课表还没有作息方案", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+                Text("可以保留已知时间，建立一套可逐节填写的作息。未知时间会留空。", Modifier.padding(horizontal = 16.dp))
+                SleepDownCapsuleButton("建立作息", {
+                    val id = -1L
+                    val times = periodSkeleton(config, state.periods.filter { it.scheduleId == config.id }).map {
+                        PeriodSchemeTimeEntity(id, it.periodIndex, it.startTime, it.endTime)
+                    }
+                    onDraftChange(SchedulePeriodSchemesDraft(listOf(PeriodSchemeDraft(
+                        PeriodSchemeEntity(id = id, scheduleId = config.id, name = "日常作息", isActive = true), times)), id))
+                }, modifier = Modifier.padding(16.dp))
+            }
         }
     }
 }

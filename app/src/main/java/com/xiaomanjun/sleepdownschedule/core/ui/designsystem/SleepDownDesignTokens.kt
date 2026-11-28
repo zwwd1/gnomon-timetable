@@ -15,6 +15,34 @@ import androidx.compose.ui.unit.dp
  * not be used as an excuse to retune it; visual changes require their own reviewed batch.
  */
 object SleepDownDesignTokens {
+    object Preferences {
+        val GroupCorner = 24.dp
+        val DarkGroup = Color(0xFF1C1C1E)
+        val LightGroup = Color(0xFFF7F7F7)
+        val RowHorizontal = 14.dp
+        val RowVertical = 12.dp
+        val RowMinHeight = 56.dp
+        val RowGap = 10.dp
+        val SubtitleGap = 3.dp
+        val SectionTitleInset = 6.dp
+        val SectionTitleVertical = 8.dp
+        val IconContainer = 36.dp
+        val IconCorner = 11.dp
+        val IconSize = 20.dp
+        val DividerThickness = 0.5.dp
+        val DividerInset = 14.dp
+        val DiscernibleTouchHeight = 48.dp
+    }
+
+    object Hero {
+        val HorizontalPadding = 22.dp
+        val VerticalPadding = 18.dp
+        val MinimumHeight = 238.dp
+        val IllustrationSize = 52.dp
+        val IndicatorSize = 6.dp
+        val ActiveIndicatorWidth = 18.dp
+    }
+
     /**
      * Shared page chrome and content rhythm for secondary screens.
      *

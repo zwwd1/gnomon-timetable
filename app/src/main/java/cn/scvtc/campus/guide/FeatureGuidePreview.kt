@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -43,22 +42,41 @@ internal fun rememberGuidePreviewVisibility(): Pair<Boolean, (androidx.compose.u
 
 @Composable
 fun FeatureCoursePreview(modifier: Modifier = Modifier, reduceMotion: Boolean = !android.animation.ValueAnimator.areAnimatorsEnabled()) {
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)) {
-        GuideScenePlayer(1, true, MaterialTheme.colorScheme.surface.luminance()<.5f, true, reduceMotion, onStep={})
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
+    GuideFrostedCard(
+        dark = dark,
+        modifier = modifier,
+        corner = 24.dp,
+        contentPadding = PaddingValues(10.dp)
+    ) {
+        GuideScenePlayer(1, true, dark, true, reduceMotion, onStep = {})
     }
 }
 
 @Composable
-fun FeatureBellPreview(start: String, end: String, modifier: Modifier = Modifier,
-    reduceMotion: Boolean = !android.animation.ValueAnimator.areAnimatorsEnabled()) {
-    Surface(modifier.fillMaxWidth(), shape=RoundedCornerShape(28.dp),
-        color=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.45f)) {
-        Column {
-            GuideScenePlayer(2, true, MaterialTheme.colorScheme.surface.luminance()<.5f, true, reduceMotion,
-                look=currentGuideSceneLook().copy(start=start,end=end),onStep={})
-            Text("当前第 1 节："+start.ifBlank{"待设置"}+" — "+end.ifBlank{"待设置"},
-                fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(14.dp))
-        }
+fun FeatureBellPreview(
+    start: String,
+    end: String,
+    modifier: Modifier = Modifier,
+    reduceMotion: Boolean = !android.animation.ValueAnimator.areAnimatorsEnabled()
+) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
+    val palette = guideCanvasColors(dark)
+    GuideFrostedCard(
+        dark = dark,
+        modifier = modifier,
+        corner = 24.dp,
+        contentPadding = PaddingValues(10.dp)
+    ) {
+        GuideScenePlayer(
+            2, true, dark, true, reduceMotion,
+            look = currentGuideSceneLook().copy(start = start, end = end), onStep = {}
+        )
+        Text(
+            "当前第 1 节：" + start.ifBlank { "待设置" } + " — " + end.ifBlank { "待设置" },
+            fontSize = 12.5.sp,
+            color = palette.muted,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+        )
     }
 }

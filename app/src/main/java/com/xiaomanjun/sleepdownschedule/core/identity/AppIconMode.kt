@@ -4,8 +4,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.core.content.edit
 import com.xiaomanjun.sleepdownschedule.feature.backup.BackupAppIconPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 enum class AppIconMode(val label: String) {
     LIGHT("浅色"),
@@ -68,6 +72,37 @@ internal fun resolveLauncherAlias(
 internal fun launcherAliasClassName(alias: LauncherAlias): String =
     LauncherAliasNamespace + alias.classSuffix
 
+internal val defaultLauncherAlias = LauncherAlias.KANBAN_FOLLOW
+
+internal enum class LauncherPalette(val label: String, val rgb: String, val alias: LauncherAlias?) {
+    FOLLOW("跟随深浅", "#31587F", null),
+    COBALT("深海钴蓝", "#31587F", LauncherAlias.KANBAN_FOLLOW),
+    OBSIDIAN("曜石墨灰", "#393D47", LauncherAlias.MINIMAL_DARK),
+    TWILIGHT("暮光梅紫", "#684D6B", LauncherAlias.KANBAN_DARK),
+    AMBER("赤陶琥珀", "#9C6654", LauncherAlias.KANBAN_LIGHT),
+    JADE("鼠尾草绿", "#667A69", LauncherAlias.MINIMAL_LIGHT),
+    PORCELAIN("浅瓷白", "#DADDE1", LauncherAlias.MINIMAL_FOLLOW)
+}
+
+/** DEFAULT is the manifest value, not a pending change. Apply only real changes as one batch. */
+internal fun launcherAliasUpdates(
+    desired: LauncherAlias,
+    stateOf: (LauncherAlias) -> Int,
+): Map<LauncherAlias, Int> = buildMap {
+    for (alias in LauncherAlias.entries) {
+        val current = when (stateOf(alias)) {
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> alias == defaultLauncherAlias
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+            else -> false
+        }
+        val target = alias == desired
+        if (current != target) put(
+            alias,
+            if (target) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+        )
+    }
+}
+
 /**
  * Direct vector for Compose and widgets; launcher aliases retain their existing identities.
  */
@@ -104,7 +139,9 @@ object AppIconManager {
     private const val StyleKey = "style"
     private const val FollowsSystemDarkModeKey = "follows_system_dark_mode"
     private const val DarkThemeKey = "dark_theme"
-    private var lastAppliedIconResId: Int? = null
+    private const val PaletteKey = "palette"
+    private val _paletteRevision = MutableStateFlow(0)
+    internal val paletteRevision = _paletteRevision.asStateFlow()
     internal var onIconChanged: (() -> Unit)? = null
 
     fun currentDarkTheme(context: Context): Boolean = if (
@@ -151,23 +188,39 @@ object AppIconManager {
             .putString(StyleKey, style.name)
             .putBoolean(FollowsSystemDarkModeKey, backup.followsSystemDarkMode)
             .putBoolean(DarkThemeKey, backup.darkTheme)
+            .remove(PaletteKey)
             .commit()
         check(committed) { "无法提交 app icon preferences" }
+        _paletteRevision.update { it + 1 }
         applyStoredMode(context)
     }
 
     fun setMode(context: Context, mode: AppIconMode) {
         preferences(context).edit {
             putString(ModeKey, mode.name)
+            remove(PaletteKey)
         }
+        _paletteRevision.update { it + 1 }
         applyStoredMode(context)
     }
 
     fun setStyle(context: Context, style: AppIconStyle) {
         preferences(context).edit {
             putString(StyleKey, style.name)
+            remove(PaletteKey)
         }
+        _paletteRevision.update { it + 1 }
         applyStoredMode(context)
+    }
+
+    internal fun palette(context: Context): LauncherPalette =
+        LauncherPalette.entries.firstOrNull { it.name == preferences(context).getString(PaletteKey, null) }
+            ?: LauncherPalette.FOLLOW
+
+    internal fun setPalette(context: Context, palette: LauncherPalette) {
+        preferences(context).edit { putString(PaletteKey, palette.name) }
+        _paletteRevision.update { it + 1 }
+        // The process lifecycle publishes the alias after leaving the visible task.
     }
 
     fun syncAppearance(
@@ -183,54 +236,29 @@ object AppIconManager {
 
     fun applyStoredMode(context: Context) {
         val preferences = preferences(context)
-        val desired = resolveLauncherAlias(
+        val desired = palette(context).alias ?: resolveLauncherAlias(
             mode = currentMode(context),
             style = currentStyle(context),
             followsSystemDarkMode = preferences.getBoolean(FollowsSystemDarkModeKey, true),
             darkTheme = preferences.getBoolean(DarkThemeKey, false)
         )
         val packageManager = context.packageManager
-        val aliases = LauncherAlias.entries
-
-        // A launcher alias is a distinct launcher activity. Enabling the replacement before
-        // disabling the old alias makes some launchers persist both entries as separate icons.
-        // Disable stale aliases first, then publish exactly one desired entry.
-        aliases.asSequence()
-            .filterNot { it == desired }
-            .forEach { alias ->
-                setAliasEnabled(packageManager, context, alias, enabled = false)
-            }
-        setAliasEnabled(packageManager, context, desired, enabled = true)
+        fun component(alias: LauncherAlias) = ComponentName(context.packageName, launcherAliasClassName(alias))
+        try {
+            val updates = launcherAliasUpdates(desired) { packageManager.getComponentEnabledSetting(component(it)) }
+            if (updates.isEmpty()) return
+            packageManager.setComponentEnabledSettings(updates.map { (alias, state) ->
+                PackageManager.ComponentEnabledSetting(component(alias), state, PackageManager.DONT_KILL_APP)
+            })
+        } catch (error: SecurityException) {
+            Log.w("SleepDownAppIcon", "Device rejected launcher icon update", error)
+            return
+        } catch (error: IllegalArgumentException) {
+            Log.w("SleepDownAppIcon", "Launcher components could not be updated", error)
+            return
+        }
         refreshAppNotificationIcons(context)
-        val iconResId = currentIconResId(context)
-        if (lastAppliedIconResId != iconResId) {
-            lastAppliedIconResId = iconResId
-            onIconChanged?.invoke()
-        }
-    }
-
-    private fun setAliasEnabled(
-        packageManager: PackageManager,
-        context: Context,
-        alias: LauncherAlias,
-        enabled: Boolean
-    ) {
-        val component = ComponentName(
-            context.packageName,
-            launcherAliasClassName(alias)
-        )
-        val desiredState = if (enabled) {
-            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        } else {
-            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-        }
-        if (packageManager.getComponentEnabledSetting(component) != desiredState) {
-            packageManager.setComponentEnabledSetting(
-                component,
-                desiredState,
-                PackageManager.DONT_KILL_APP
-            )
-        }
+        onIconChanged?.invoke()
     }
 
     private fun preferences(context: Context) =

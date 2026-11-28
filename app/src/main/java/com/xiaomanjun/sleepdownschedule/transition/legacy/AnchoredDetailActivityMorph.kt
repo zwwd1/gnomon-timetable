@@ -8,7 +8,7 @@ import com.xiaomanjun.sleepdownschedule.feature.home.overlay.*
 
 import android.content.Intent
 import android.graphics.Bitmap
-import androidx.activity.compose.BackHandler
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.predictiveOverlayBack
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -296,7 +296,7 @@ internal fun AnchoredDetailActivityMorph(
         }
     }
 
-    BackHandler(enabled = handleSystemBack, onBack = ::close)
+    val backGesture = predictiveOverlayBack(active = handleSystemBack && !closing, onDismiss = ::close)
     LaunchedEffect(sourceBounds, rootSize, motionStyle, openingMode, openingReady) {
         if (openingMode == AnchoredDetailOpeningMode.ShowDestination) {
             if (progress.value < 1f) progress.snapTo(1f)
@@ -370,6 +370,7 @@ internal fun AnchoredDetailActivityMorph(
         if (rootSize.width <= 0 || rootSize.height <= 0) {
             return@Box
         }
+        Box(Modifier.fillMaxSize().then(backGesture)) {
         if (usesHomeMenuDestinationMotion) {
             AnchoredHomeMenuDestinationStyleMorph(
                 sourceBounds = sourceBounds,
@@ -420,6 +421,7 @@ internal fun AnchoredDetailActivityMorph(
                 sourceContent = sourceContent,
                 content = content
             )
+        }
         }
     }
 }

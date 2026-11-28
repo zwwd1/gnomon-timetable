@@ -27,6 +27,9 @@ SleepDown 的界面由五个共同特征形成，而不是由单个圆角或某�
 core/ui/designsystem/
 ├── SleepDownDesignTokens.kt    # 稳定尺寸、间距、圆角与前景色来源
 ├── SleepDownSecondaryPage.kt   # 设置/内容/沉浸三种可覆盖的内容节奏
+├── SleepDownPreferenceControls.kt # 设置行、分割线和语义胶囊按钮
+├── SleepDownHero.kt            # 图示或实时预览的焦点轮播卡
+├── SleepDownMotion.kt          # 共享弹簧、减少动效和按压比例
 ├── SleepDownDialog.kt          # Dialog/Alert/Overlay、标题栏、按钮、输入字段
 └── SleepDownQuickSheet.kt      # 选择器外壳、QuickSheet 表面与操作按钮
 ```
@@ -37,6 +40,9 @@ core/ui/designsystem/
 | --- | --- |
 | 二级页页面壳 | `DetailActivityScaffold` |
 | 设置型、内容型或沉浸型列表节奏 | `SleepDownSecondaryPageList` |
+| 设置分组与标准列表行 | `SettingsGroup` / `SleepDownPreferenceRow` |
+| 焦点轮播卡 | `SleepDownHeroCarousel` / `SleepDownHeroContent` |
+| 页面和列表行的操作胶囊 | `SleepDownCapsuleButton` |
 | 标准或紧凑居中玻璃表单 | `CenterLiquidDialog` / `LiquidDialogSurface` |
 | 表单标题、取消、完成 | `LiquidDialogHeader` |
 | 一至三个确认操作 | `LiquidAlertDialog` / `LiquidAlertActions` |
@@ -199,6 +205,9 @@ Activity / Morph host
 | 顶栏返回按钮 | 42dp |
 | 二级页水平内容边距 | 16dp |
 | 设置型分组间距 | 14dp |
+| 设置组圆角 / 行最小高度 | 24dp / 56dp，长标题和副标题随内容增高 |
+| 设置行图标容器 / 分割线 | 36dp 圆角容器 / 0.5dp 缩进分割线 |
+| 页面胶囊最小高度 | 48dp，窄屏与大字体可将操作放到下一行 |
 | 内容型内容块间距 | 12dp |
 | 标准 Dialog 圆角 | 32dp |
 | 改造版 Miuix 居中弹窗尺寸 / 圆角 | 最大宽 300dp、内容驱动高度 / 34dp Kyant Continuous（G2） |
@@ -217,6 +226,8 @@ Token 表示全局语言。单个成熟 Morph 的源/目标圆角、轨迹、时
 
 ## Motion 与页面交接
 
+- 共享列表行、底栏、轮播和居中弹窗采用 `SleepDownMotion`。系统关闭动画或应用开启「减少动效」时，共享过渡直接到达目标状态，手势和点击仍可使用。
+- 胶囊按钮以固定语义色和独立文字绘制。正在保存和完成时保留文字提示，避免状态只由转圈或打勾表达。
 - 同类入口直接复用已经验收的 Morph spec/controller，不重新拼一条“差不多”的轨迹。
 - 设计系统组件不持有导航 session、Activity snapshot、打开/关闭 generation 或最终清理句柄。
 - Opening/Closing 的临时 clip、模糊和缓存只在运动阶段存在；Open 页面必须是完整、可交互的真实内容。

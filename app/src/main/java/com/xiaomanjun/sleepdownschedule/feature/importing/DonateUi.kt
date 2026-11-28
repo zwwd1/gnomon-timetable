@@ -13,10 +13,17 @@ import com.xiaomanjun.sleepdownschedule.core.remoteconfig.*
 import com.xiaomanjun.sleepdownschedule.*
 import com.xiaomanjun.sleepdownschedule.feature.agent.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,22 +47,26 @@ fun DonateSettingsScreen(
 	backdrop: Backdrop?
 ) {
     val topPadding = detailContentTopPadding()
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = DockScrollPadding),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    val remote by SleepDownRemoteConfig.publicConfig.collectAsStateWithLifecycle()
+    SleepDownSecondaryPageList(
+        contentTopPadding = topPadding,
+        contentBottomPadding = DockScrollPadding,
+        modifier = Modifier.fillMaxSize()
     ) {
         item {
-            SettingsGroup(backdrop = backdrop, config = state.config, modifier = Modifier.fillMaxWidth()) {
-                SettingsInfoRow("Epiphany 的赞赏码", "自愿赞赏用于川职应用的日常维护，不影响任何功能使用。本应用不是学校收费服务。")
+            Column(Modifier.fillMaxWidth().clip(RoundedRectangle(26.dp)).background(Color(0xFFFFFEFC)).padding(15.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Epiphany 的赞赏码", color = Color(0xFF242831), style = MaterialTheme.typography.titleMedium)
+                cn.scvtc.campus.CampusDonationImage()
             }
         }
         item {
-            cn.scvtc.campus.CampusDonationImage()
+            SettingsGroup(backdrop = backdrop, config = state.config, modifier = Modifier.fillMaxWidth()) {
+                SettingsInfoRow("谢谢你支持 Gnomon", "赞赏自愿，用于课表应用的日常维护。点按二维码可查看或保存原图。")
+            }
         }
         item {
-            SettingsGroup(backdrop = backdrop, config = state.config, modifier = Modifier.fillMaxWidth()) {
-                SettingsInfoRow("使用方式", "点按查看完整原图，或保存后在微信扫一扫中从相册识别。项目来源与许可见“关于应用”。")
-            }
+            DonationThanksPanel(state, backdrop, remote.donations)
         }
     }
 }

@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -147,7 +149,7 @@ internal fun PeriodSchemeEditor(
     onDraftChange: (SchedulePeriodSchemesDraft) -> Unit,
     onCountsChange: (Int, Int, Int, Int) -> Unit,
     topPadding: androidx.compose.ui.unit.Dp,
-    leadingContent: @Composable () -> Unit
+    leadingContent: LazyListScope.() -> Unit
 ) {
     val editorContext = androidx.compose.ui.platform.LocalContext.current
     val requestedPeriod = remember(config.id) {
@@ -194,10 +196,10 @@ internal fun PeriodSchemeEditor(
     var previousBreakHeights by remember { mutableStateOf(emptyMap<String, Dp>()) }
     val motion = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    val normalScroll = rememberScrollState()
-    val schemesScroll = rememberScrollState()
-    val schemeDetailScroll = rememberScrollState()
-    LaunchedEffect(inspectedSchemeId) { schemeDetailScroll.scrollTo(0) }
+    val normalScroll = rememberLazyListState()
+    val schemesScroll = rememberLazyListState()
+    val schemeDetailScroll = rememberLazyListState()
+    LaunchedEffect(inspectedSchemeId) { schemeDetailScroll.requestScrollToItem(0) }
     var actionSource by remember { mutableStateOf(Rect.Zero) }
     var frozenActionSource by remember { mutableStateOf(Rect.Zero) }
     val density = LocalDensity.current
@@ -299,8 +301,12 @@ internal fun PeriodSchemeEditor(
     }
 
     Box(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.fillMaxSize()
+        SleepDownSecondaryPageList(
+            contentTopPadding = if (showSchemes) headerTop + 12.dp else topPadding + 12.dp,
+            contentBottomPadding = navBottom + 32.dp,
+            state = if (!showSchemes) normalScroll else if (inspectedSchemeId == null) schemesScroll else schemeDetailScroll,
+            userScrollEnabled = session == null,
+            modifier = Modifier.fillMaxSize()
                 .layout { measurable, constraints ->
                     val child = measurable.measure(constraints)
                     layout(child.width, child.height) { if (!repairingTimes && !showCounts && (session == null || motion.value < 1f)) child.placeRelative(0, 0) }
@@ -314,99 +320,109 @@ internal fun PeriodSchemeEditor(
                     renderEffect = if (motion.value > 0f && motion.value < 1f) sunkenBlur else null
                 }
                 .then(if (session != null) Modifier.clearAndSetSemantics { } else Modifier)
-                .verticalScroll(if (!showSchemes) normalScroll else if (inspectedSchemeId == null) schemesScroll else schemeDetailScroll,
-                    enabled = session == null)
-                .padding(start = 16.dp, end = 16.dp, top = if (showSchemes) headerTop + 12.dp else topPadding + 12.dp, bottom = navBottom + 32.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (!showSchemes) {
                 leadingContent()
-                GlassPreferenceSection("作息与时间") {
-                    SettingsGroup(backdrop, state.config) {
-                        val known = actualActive?.let { editablePeriodTimes(config, it).count { time ->
-                            parseMinuteOfDay(time.startTime) != null && parseMinuteOfDay(time.endTime) != null
-                        } } ?: 0
-                        SettingsNavigationRow("课表节次与时间",
-                            "上午 ${config.morningPeriodCount} · 中午 ${config.noonPeriodCount} · 下午 ${config.afternoonPeriodCount} · 晚上 ${config.eveningPeriodCount}\n" +
-                                "${actualActive?.scheme?.name ?: "尚未关联作息"} · 已配置 $known/${config.totalPeriodCount()} 节",
-                            onClick = { showSchemes = true; inspectedSchemeId = null })
+                item(key = "period-schemes-entry") {
+                    GlassPreferenceSection("作息与时间") {
+                        SettingsGroup(backdrop, state.config) {
+                            val known = actualActive?.let { editablePeriodTimes(config, it).count { time ->
+                                parseMinuteOfDay(time.startTime) != null && parseMinuteOfDay(time.endTime) != null
+                            } } ?: 0
+                            SettingsNavigationRow("课表节次与时间",
+                                "上午 ${config.morningPeriodCount} · 中午 ${config.noonPeriodCount} · 下午 ${config.afternoonPeriodCount} · 晚上 ${config.eveningPeriodCount}\n" +
+                                    "${actualActive?.scheme?.name ?: "尚未关联作息"} · 已配置 $known/${config.totalPeriodCount()} 节\n" +
+                                    "节次数量由当前课表共用，每套作息可分别设置起止时间。",
+                                onClick = { showSchemes = true; inspectedSchemeId = null })
+                        }
                     }
                 }
             } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    DialogLiquidButton(backdrop, "返回", {
-                        if (inspectedSchemeId != null) inspectedSchemeId = null else showSchemes = false
-                    }, monochromeNeutral = true)
-                    Text(if (inspectedSchemeId == null) "课表节次与时间" else "编辑作息",
-                        Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+                item(key = "scheme-header") {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        DialogLiquidButton(backdrop, "返回", {
+                            if (inspectedSchemeId != null) inspectedSchemeId = null else showSchemes = false
+                        }, monochromeNeutral = true)
+                        Text(if (inspectedSchemeId == null) "课表节次与时间" else "编辑作息",
+                            Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+                    }
                 }
                 if (inspectedSchemeId == null) {
-                    GlassPreferenceSection("节次骨架 · 当前课表") {
-                        SettingsGroup(backdrop, state.config) {
-                            SettingsNavigationRow("节次数量",
-                                "上午 ${config.morningPeriodCount} · 中午 ${config.noonPeriodCount} · 下午 ${config.afternoonPeriodCount} · 晚上 ${config.eveningPeriodCount}",
-                                onClick = { showCounts = true })
-                        }
-                    }
-                    GlassPreferenceSection("作息方案") {
-                        SettingsGroup(backdrop, state.config) {
-                            draft.schemes.forEachIndexed { index, item ->
-                                if (index > 0) SettingsDivider()
-                                SettingsNavigationRow(item.scheme.name,
-                                    if (item.scheme.id == draft.activeSchemeId) "生效中 · 始终生效 · 点此编辑" else "未启用 · 点此编辑",
-                                    onClick = { inspectedSchemeId = item.scheme.id })
-                            }
-                        }
-                        if (actualActive == null) Text("当前作息关联已失效，请打开一套现有作息并设为当前。已有时间保留。",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
-                    SettingsGroup(backdrop, state.config) {
-                        SettingsNavigationRow("添加作息", "同一套节次，增加一套时间", onClick = { showWizard = true })
-                        SettingsDivider()
-                        SettingsNavigationRow("从其他课表复制", if (state.schedules.any { it.id != config.id })
-                            "复制来源当前作息，确认后加入草稿" else "没有其他课表可复制",
-                            onClick = { showCopy = true })
-                    }
-                    copyNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                } else {
-                    SettingsGroup(backdrop, state.config) {
-                        SettingsTextFieldRow("作息名称", active.scheme.name, { name ->
-                            onDraftChange(draft.copy(schemes = draft.schemes.map {
-                                if (it.scheme.id == active.scheme.id) it.copy(scheme = it.scheme.copy(name = name)) else it
-                            }))
-                        })
-                        SettingsDivider()
-                        SettingsInfoRow("生效方式", "手动选择 · 始终生效")
-                        if (active.scheme.id != draft.activeSchemeId) {
-                            SettingsNavigationRow("设为当前作息", "保存详细设置后采用这套时间；其他方案保留",
-                                onClick = { onDraftChange(draft.copy(activeSchemeId = active.scheme.id)) })
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        DialogLiquidButton(backdrop, "逐节编辑", { repairTargetPeriod = null; repairingTimes = true })
-                        DialogLiquidButton(backdrop, "时间轴与课间", {
-                            enter(PeriodTimelineSession(config, draft.copy(activeSchemeId = active.scheme.id))
-                                .updateActive(active.materializeForTimeline(config)))
-                        }, monochromeNeutral = true)
-                    }
-                    SettingsGroup(backdrop, state.config) {
-                        PeriodDayPart.entries.forEach { part ->
-                            val rows = editablePeriodTimes(config, active).filter { it.periodIndex in config.periodRange(part) }
-                            if (rows.isNotEmpty()) {
-                                PeriodTimelineSeparator(part.timelineLabel(), TimelineCourseColor)
-                                rows.forEach { time ->
-                                    val block = summary.firstOrNull { !it.isBreak && it.period == time.periodIndex }
-                                    SettingsPickerValueRow("第 ${time.periodIndex} 节",
-                                        if (block != null) "${timelineMinuteText(block.start)} – ${timelineMinuteText(block.end)}" else "待设置 · 点此补全",
-                                        onClick = { repairTargetPeriod = time.periodIndex; repairingTimes = true })
-                                    SettingsDivider()
+                    item(key = "scheme-list") {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            GlassPreferenceSection("节次骨架 · 当前课表") {
+                                SettingsGroup(backdrop, state.config) {
+                                    SettingsNavigationRow("节次数量",
+                                        "上午 ${config.morningPeriodCount} · 中午 ${config.noonPeriodCount} · 下午 ${config.afternoonPeriodCount} · 晚上 ${config.eveningPeriodCount}",
+                                        onClick = { showCounts = true })
                                 }
                             }
+                            GlassPreferenceSection("作息方案") {
+                                SettingsGroup(backdrop, state.config) {
+                                    draft.schemes.forEachIndexed { index, item ->
+                                        if (index > 0) SettingsDivider()
+                                        SettingsNavigationRow(item.scheme.name,
+                                            if (item.scheme.id == draft.activeSchemeId) "生效中 · 始终生效 · 点此编辑" else "未启用 · 点此编辑",
+                                            onClick = { inspectedSchemeId = item.scheme.id })
+                                    }
+                                }
+                                if (actualActive == null) Text("当前作息关联已失效，请打开一套现有作息并设为当前。已有时间保留。",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                            SettingsGroup(backdrop, state.config) {
+                                SettingsNavigationRow("添加作息", "同一套节次，增加一套时间", onClick = { showWizard = true })
+                                SettingsDivider()
+                                SettingsNavigationRow("从其他课表复制", if (state.schedules.any { it.id != config.id })
+                                    "复制来源当前作息，确认后加入草稿" else "没有其他课表可复制",
+                                    onClick = { showCopy = true })
+                            }
+                            copyNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         }
                     }
-                    if (draft.schemes.size > 1) DialogLiquidButton(backdrop, "删除这套作息",
-                        { showDeleteScheme = true }, role = DialogButtonRole.Cancel, destructiveFilled = true)
-                    Text("返回会保留草稿；在课表详细设置点完成后，统一保存课程映射、作息与调休。", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    item(key = "scheme-detail") {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            SettingsGroup(backdrop, state.config) {
+                                SettingsTextFieldRow("作息名称", active.scheme.name, { name ->
+                                    onDraftChange(draft.copy(schemes = draft.schemes.map {
+                                        if (it.scheme.id == active.scheme.id) it.copy(scheme = it.scheme.copy(name = name)) else it
+                                    }))
+                                })
+                                SettingsDivider()
+                                SettingsInfoRow("生效方式", "手动选择 · 始终生效")
+                                if (active.scheme.id != draft.activeSchemeId) {
+                                    SettingsNavigationRow("设为当前作息", "保存详细设置后采用这套时间；其他方案保留",
+                                        onClick = { onDraftChange(draft.copy(activeSchemeId = active.scheme.id)) })
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                SleepDownCapsuleButton("逐节编辑", { repairTargetPeriod = null; repairingTimes = true },
+                                    modifier = Modifier.weight(1f))
+                                SleepDownCapsuleButton("时间轴与课间", {
+                                    enter(PeriodTimelineSession(config, draft.copy(activeSchemeId = active.scheme.id))
+                                        .updateActive(active.materializeForTimeline(config)))
+                                }, modifier = Modifier.weight(1f), style = SleepDownActionStyle.Secondary)
+                            }
+                            SettingsGroup(backdrop, state.config) {
+                                PeriodDayPart.entries.forEach { part ->
+                                    val rows = editablePeriodTimes(config, active).filter { it.periodIndex in config.periodRange(part) }
+                                    if (rows.isNotEmpty()) {
+                                        PeriodTimelineSeparator(part.timelineLabel(), TimelineCourseColor)
+                                        rows.forEach { time ->
+                                            val block = summary.firstOrNull { !it.isBreak && it.period == time.periodIndex }
+                                            SettingsPickerValueRow("第 ${time.periodIndex} 节",
+                                                if (block != null) "${timelineMinuteText(block.start)} – ${timelineMinuteText(block.end)}" else "待设置 · 点此补全",
+                                                onClick = { repairTargetPeriod = time.periodIndex; repairingTimes = true })
+                                            SettingsDivider()
+                                        }
+                                    }
+                                }
+                            }
+                            if (draft.schemes.size > 1) SleepDownCapsuleButton("删除这套作息",
+                                { showDeleteScheme = true }, style = SleepDownActionStyle.Warning)
+                            Text("返回会保留草稿；在课表详细设置点完成后，统一保存课程映射、作息与调休。", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
             }
         }

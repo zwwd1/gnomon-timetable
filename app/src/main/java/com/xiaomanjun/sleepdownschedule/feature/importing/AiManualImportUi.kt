@@ -765,7 +765,7 @@ private fun AiManualImportDialogContent(
             .height(panelHeight)
     ) {
         LiquidDialogHeader(
-            title = "手动导入课表",
+            title = "从文件或文本导入",
             onDismiss = onCancel,
             backdrop = backdrop,
             config = state.config,

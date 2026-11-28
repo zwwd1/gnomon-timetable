@@ -35,7 +35,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -170,10 +170,10 @@ fun ScheduleSettingsContent(
         drawContent()
     }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(
+        SleepDownSecondaryPageList(
             modifier = Modifier.fillMaxSize().glassBackdropProducer(previewBackdrop),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = DockScrollPadding),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentTopPadding = topPadding,
+            contentBottomPadding = DockScrollPadding
         ) {
             if (section == SettingsSection.Schedule) {
                 item {
@@ -218,14 +218,14 @@ fun ScheduleSettingsContent(
                     }
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SettingsActionButton("添加节次", backdrop, onClick = {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SleepDownCapsuleButton("添加节次", modifier = Modifier.weight(1f), onClick = {
                             val next = (periods.maxOfOrNull { it.periodIndex } ?: 0) + 1
                             onPeriodsChange(periods + PeriodEntity(next, "08:00", "08:45"))
                         })
-                        SettingsActionButton("删除末节", backdrop, onClick = {
-                            if (periods.isNotEmpty()) onPeriodsChange(periods.dropLast(1))
-                        })
+                        SleepDownCapsuleButton("删除末节", modifier = Modifier.weight(1f),
+                            style = SleepDownActionStyle.Warning, enabled = periods.isNotEmpty(),
+                            onClick = { onPeriodsChange(periods.dropLast(1)) })
                     }
                 }
             } else {
@@ -502,26 +502,32 @@ fun ScheduleSettingsContentFixed(
     )
     val previewScheme = schemeDraft?.let { draft -> draft.schemes.firstOrNull { it.scheme.id == draft.activeSchemeId } }
     val previewTime = previewScheme?.let { com.xiaomanjun.sleepdownschedule.domain.schedule.resolveSchemeTimes(draftConfig, it).firstOrNull { row -> row.periodIndex == 1 } }
-    val termSettings: @Composable () -> Unit = {
-        cn.scvtc.campus.guide.FeatureBellPreview(
-            previewTime?.startTime ?: periods.firstOrNull { it.periodIndex == 1 }?.startTime.orEmpty(),
-            previewTime?.endTime ?: periods.firstOrNull { it.periodIndex == 1 }?.endTime.orEmpty())
+    val termSettings: LazyListScope.() -> Unit = {
+        item(key = "first-period-preview") {
+            cn.scvtc.campus.guide.FeatureBellPreview(
+                previewTime?.startTime ?: periods.firstOrNull { it.periodIndex == 1 }?.startTime.orEmpty(),
+                previewTime?.endTime ?: periods.firstOrNull { it.periodIndex == 1 }?.endTime.orEmpty())
+        }
 
-        GlassPreferenceSection("学期与显示") {
-            SettingsGroup(backdrop = backdrop, config = state.config, modifier = Modifier.fillMaxWidth()) {
-                SettingsTextFieldRow("总周数", totalWeeks, { onTotalWeeksChange(it.filter(Char::isDigit)) }, KeyboardType.Number)
-                SettingsDivider()
-                SettingsTextFieldRow("当前周", currentWeek, { onCurrentWeekChange(it.filter(Char::isDigit)) }, KeyboardType.Number, enabled = !autoCurrentWeek)
-                SettingsDivider()
-                SettingsToggleRow("自动计算当前周", detectedWeekDescription, autoCurrentWeek, backdrop, onCheckedChange = onAutoCurrentWeekChange)
-                SettingsDivider()
-                SettingsToggleRow("隐藏空周末", "当前周周六、周日没有课程时自动收起周末列", hideEmptyWeekends, backdrop, onCheckedChange = onHideEmptyWeekendsChange)
-                SettingsDivider()
-                SettingsDatePickerRow("学期开始日期", termStartDate, onTermStartDateChange, backdrop, state.config)
+        item(key = "term-settings") {
+            GlassPreferenceSection("学期与显示") {
+                SettingsGroup(backdrop = backdrop, config = state.config, modifier = Modifier.fillMaxWidth()) {
+                    SettingsTextFieldRow("总周数", totalWeeks, { onTotalWeeksChange(it.filter(Char::isDigit)) }, KeyboardType.Number)
+                    SettingsDivider()
+                    SettingsTextFieldRow("当前周", currentWeek, { onCurrentWeekChange(it.filter(Char::isDigit)) }, KeyboardType.Number, enabled = !autoCurrentWeek)
+                    SettingsDivider()
+                    SettingsToggleRow("自动计算当前周", detectedWeekDescription, autoCurrentWeek, backdrop, onCheckedChange = onAutoCurrentWeekChange)
+                    SettingsDivider()
+                    SettingsToggleRow("隐藏空周末", "当前周周六、周日没有课程时自动收起周末列", hideEmptyWeekends, backdrop, onCheckedChange = onHideEmptyWeekendsChange)
+                    SettingsDivider()
+                    SettingsDatePickerRow("学期开始日期", termStartDate, onTermStartDateChange, backdrop, state.config)
+                }
             }
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        ScheduleAdjustmentsSettings(state.copy(config = draftConfig), backdrop, scheduleAdjustmentsJson, onScheduleAdjustmentsChange)
+        if (error != null) item(key = "schedule-settings-error") { Text(error, color = MaterialTheme.colorScheme.error) }
+        item(key = "schedule-adjustments") {
+            ScheduleAdjustmentsSettings(state.copy(config = draftConfig), backdrop, scheduleAdjustmentsJson, onScheduleAdjustmentsChange)
+        }
     }
     if (schemeDraft != null) {
         PeriodSchemeEditor(
@@ -530,11 +536,12 @@ fun ScheduleSettingsContentFixed(
             leadingContent = termSettings
         )
     } else {
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 12.dp, bottom = DockScrollPadding),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        SleepDownSecondaryPageList(
+            contentTopPadding = topPadding + 12.dp,
+            contentBottomPadding = DockScrollPadding,
+            modifier = Modifier.fillMaxSize()
         ) {
-            item { termSettings() }
+            termSettings()
             item { Text("正在读取作息…", modifier = Modifier.padding(20.dp)) }
         }
     }

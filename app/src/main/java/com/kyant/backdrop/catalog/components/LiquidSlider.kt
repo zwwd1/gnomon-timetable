@@ -343,6 +343,9 @@ fun LiquidSlider(
     val currentPreview by rememberUpdatedState(onPreviewValueChange)
     val currentPreviewMode by rememberUpdatedState(onPreviewModeChange)
     val currentCommit by rememberUpdatedState(onCommit)
+    val haptics by rememberUpdatedState(androidx.compose.ui.platform.LocalHapticFeedback.current)
+    fun step(value: Float): Int =
+        ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start).coerceAtLeast(.001f) * 12).toInt()
     val currentValue by rememberUpdatedState(value)
     val pressedScale = if (compactThumb) 1.2f else 1.5f
     val motion = remember(valueRange, visibilityThreshold, pressedScale) {
@@ -414,6 +417,7 @@ fun LiquidSlider(
                         if (!isThumbPress) {
                             val up = waitForUpOrCancellation()
                             if (up != null) {
+                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
                                 val target = LiquidSliderMath.valueFromPositionWithSnap(
                                     down.position.x,
                                     trackWidth,
@@ -443,6 +447,7 @@ fun LiquidSlider(
                         }
                         val downPosition = down.position
                         var changed = false
+                        var tick = step(motion.visualValue)
                         var completedNormally = false
                         val holdJob = scope.launch {
                             delay(80L)
@@ -478,6 +483,11 @@ fun LiquidSlider(
                                         snapHitRadiusPx
                                     )
                                     val pointerVelocity = velocityTracker.calculateVelocity().x
+                                    val nextTick = step(nextValue)
+                                    if (nextTick != tick) {
+                                        tick = nextTick
+                                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                                    }
                                     val normalizedVelocity = pointerVelocity /
                                         trackWidth.coerceAtLeast(1f) * 10f
                                     motion.dragTo(nextValue, normalizedVelocity)

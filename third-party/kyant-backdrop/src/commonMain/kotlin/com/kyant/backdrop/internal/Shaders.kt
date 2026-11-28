@@ -94,6 +94,7 @@ uniform float refractionHeight;
 uniform float refractionAmount;
 uniform float depthEffect;
 uniform float chromaticAberration;
+uniform float opticalInset;
 
 $RoundedRectSDF
 
@@ -102,10 +103,10 @@ float circleMap(float x) {
 }
 
 half4 main(float2 coord) {
-    float2 halfSize = size * 0.5;
-    float2 centeredCoord = (coord + offset) - halfSize;
-    float radius = radiusAt(coord, cornerRadii);
-    
+    float2 halfSize = max(size * 0.5 - opticalInset, float2(1.0));
+    float2 centeredCoord = (coord + offset) - size * 0.5;
+    float radius = max(1.0, radiusAt(coord, cornerRadii) - opticalInset);
+
     float sd = sdRoundedRect(centeredCoord, halfSize, radius);
     if (-sd >= refractionHeight) {
         return content.eval(coord);
@@ -114,11 +115,16 @@ half4 main(float2 coord) {
     
     float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * normalize(centeredCoord));
-    
+    float2 normal = gradSdRoundedRect(centeredCoord, halfSize, gradRadius) +
+        depthEffect * centeredCoord / max(length(centeredCoord), 0.0001);
+    float2 grad = normal / max(length(normal), 0.0001);
+
     float2 refractedCoord = coord + d * grad;
     float dispersionIntensity = chromaticAberration * ((centeredCoord.x * centeredCoord.y) / (halfSize.x * halfSize.y));
     float2 dispersedCoord = d * grad * dispersionIntensity;
+    if (dot(dispersedCoord, dispersedCoord) < 0.015625) {
+        return content.eval(refractedCoord);
+    }
     
     half4 color = half4(0.0);
     

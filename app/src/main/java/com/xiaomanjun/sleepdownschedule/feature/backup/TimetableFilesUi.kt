@@ -23,8 +23,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun TimetableFilesScreen(state: AppState, backdrop: Backdrop?, importing: Boolean) {
-    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp, detailContentTopPadding(), 16.dp, DockScrollPadding)) {
+    SleepDownSecondaryPageList(detailContentTopPadding(), DockScrollPadding, Modifier.fillMaxSize()) {
         item { TimetableFilesPanel(state, backdrop, showImport = importing, showExport = !importing) }
     }
 }
@@ -44,29 +43,49 @@ internal fun TimetableFilesPanel(state: AppState, backdrop: Backdrop?, showImpor
     var jsonPreview by remember { mutableStateOf<DecodedBackupArchive?>(null) }
     var icsPreview by remember { mutableStateOf<ImportDraft?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var messageIsError by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    fun report(text: String, error: Boolean = false) {
+        message = text
+        messageIsError = error
+    }
     fun task(block: suspend () -> Unit) {
         if (busy) return
+        busy = true
+        message = null
         scope.launch {
-            busy = true; message = null
             try { block() }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (error: Exception) { message = error.message ?: "文件操作未完成，请重试" }
+            catch (error: Exception) { report(error.message ?: "文件操作未完成，请重试", error = true) }
             finally { busy = false }
         }
     }
     val saveJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val text = pendingText; pendingText = null
-        if (uri != null && text != null) task { withContext(Dispatchers.IO) {
-            (context.contentResolver.openOutputStream(uri, "wt") ?: error("无法打开保存位置")).use { it.write(text.toByteArray()) }
-        }; message = "JSON 已保存：只包含所选课表，不含图片、凭据或助手会话" }
+        when {
+            uri == null -> report("已取消导出 JSON")
+            text == null -> report("导出内容已失效，请重新导出 JSON", error = true)
+            else -> task {
+                withContext(Dispatchers.IO) {
+                    (context.contentResolver.openOutputStream(uri, "wt") ?: error("无法打开保存位置")).use { it.write(text.toByteArray()) }
+                }
+                report("JSON 已保存：只包含所选课表，不含图片、凭据或助手会话")
+            }
+        }
     }
     val saveIcs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/calendar")) { uri ->
         val text = pendingText; pendingText = null
-        val report = pendingIcsReport; pendingIcsReport = null
-        if (uri != null && text != null) task { withContext(Dispatchers.IO) {
-            (context.contentResolver.openOutputStream(uri, "wt") ?: error("无法打开保存位置")).use { it.write(text.toByteArray()) }
-        }; message = "ICS 已保存。${report.orEmpty()}；日历文件不代替完整备份。" }
+        val exportDetails = pendingIcsReport; pendingIcsReport = null
+        when {
+            uri == null -> report("已取消导出 ICS")
+            text == null || exportDetails == null -> report("导出内容已失效，请重新导出 ICS", error = true)
+            else -> task {
+                withContext(Dispatchers.IO) {
+                    (context.contentResolver.openOutputStream(uri, "wt") ?: error("无法打开保存位置")).use { it.write(text.toByteArray()) }
+                }
+                report("ICS 已保存。$exportDetails；日历文件不代替完整备份。")
+            }
+        }
     }
     suspend fun read(uri: android.net.Uri): ByteArray = withContext(Dispatchers.IO) {
         (context.contentResolver.openInputStream(uri) ?: error("无法读取文件")).use { input ->
@@ -80,10 +99,16 @@ internal fun TimetableFilesPanel(state: AppState, backdrop: Backdrop?, showImpor
         }
     }
     val openJson = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) task { jsonPreview = withContext(Dispatchers.IO) { TimetableJsonCodec.decode(read(uri).toString(Charsets.UTF_8)) } }
+        if (uri == null) report("已取消导入 JSON")
+        else task {
+            jsonPreview = withContext(Dispatchers.IO) {
+                TimetableJsonCodec.decode(TimetableJsonCodec.decodeUtf8(read(uri)))
+            }
+        }
     }
     val openIcs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) task { icsPreview = withContext(Dispatchers.IO) { IcsScheduleCodec.parse(read(uri), state.config).getOrThrow() } }
+        if (uri == null) report("已取消导入 ICS")
+        else task { icsPreview = withContext(Dispatchers.IO) { IcsScheduleCodec.parse(read(uri), state.config).getOrThrow() } }
     }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (showImport) GlassPreferenceSection("选择文件 · 先预览再新增") {
@@ -113,7 +138,6 @@ internal fun TimetableFilesPanel(state: AppState, backdrop: Backdrop?, showImpor
                         val report = withContext(Dispatchers.IO) { IcsScheduleCodec.exportReport(profile.name, snapshot.config, snapshot.periods, snapshot.courses) }
                         require(report.events > 0) { "没有可导出的定时课程；跳过 ${report.skipped} 个缺少有效时间的安排" }
                         pendingText = report.content
-                        message = "将导出 ${report.events} 个事件，跳过 ${report.skipped} 个缺少时间的安排"
                         pendingIcsReport = "${report.events} 个事件，跳过 ${report.skipped} 个缺少时间的安排"
                         saveIcs.launch("${profile.name.replace(Regex("[\\\\/:*?\"<>|]"), "_")}.ics")
                     } }
@@ -121,7 +145,11 @@ internal fun TimetableFilesPanel(state: AppState, backdrop: Backdrop?, showImpor
             }
         }
         if (busy) Text("正在处理文件…", style = MaterialTheme.typography.bodySmall)
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        message?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = if (messageIsError) {
+                MaterialTheme.colorScheme.error
+            } else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
     jsonPreview?.let { archive ->
         val schedule = archive.data.schedules.single()
@@ -131,7 +159,9 @@ internal fun TimetableFilesPanel(state: AppState, backdrop: Backdrop?, showImpor
                 "${if (duplicate) "已有同名课表，将另存一张。" else "将新增课表，原课表保留。"}\n" + schedule.courses.take(8).joinToString("\n") { it.name },
             listOf(LiquidAlertAction("取消", LiquidAlertActionStyle.Secondary) { jsonPreview = null },
                 LiquidAlertAction("新增课表", LiquidAlertActionStyle.Primary) { task {
-                    TimetableJsonService(app).append(archive); jsonPreview = null; message = "已新增课表，可到课表管理中切换"
+                    TimetableJsonService(app).append(archive)
+                    jsonPreview = null
+                    report("已新增课表，可到课表管理中切换")
                 } }), backdrop, state.config, { if (!busy) jsonPreview = null })
     }
     icsPreview?.let { draft ->
@@ -141,7 +171,7 @@ internal fun TimetableFilesPanel(state: AppState, backdrop: Backdrop?, showImpor
                 LiquidAlertAction("新增课表", LiquidAlertActionStyle.Primary) { task {
                     app.repository.importDraft(draft, createNewSchedule = true); icsPreview = null
                     com.xiaomanjun.sleepdownschedule.feature.reminder.NotificationScheduler.requestReschedule(app)
-                    message = "日历已导入新课表"
+                    report("日历已导入新课表")
                 } }), backdrop, state.config, { if (!busy) icsPreview = null })
     }
 }

@@ -3,6 +3,7 @@ package cn.scvtc.campus
 import android.content.Context
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import com.xiaomanjun.sleepdownschedule.feature.update.ParsedVersion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -14,15 +15,15 @@ data class ReleaseHistoryEntry(val version: String, val date: String, val body: 
 
 /** Local history opens immediately. GitHub supplements it at most once per day. */
 object ReleaseHistory {
-    private val versionPattern = Regex("[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}")
-    private fun parse(text: String, github: Boolean): List<ReleaseHistoryEntry> {
+    internal fun parse(text: String, github: Boolean): List<ReleaseHistoryEntry> {
         val array = JSONArray(text)
         return (0 until array.length()).mapNotNull { index ->
             val item = array.getJSONObject(index)
-            if (github && (item.optBoolean("draft") || item.optBoolean("prerelease"))) return@mapNotNull null
-            val version = if (github) item.optString("tag_name").removePrefix("v") else item.optString("version")
+            if (github && item.optBoolean("draft")) return@mapNotNull null
+            val version = if (github) item.optString("tag_name").trim().removePrefix("v").removePrefix("V")
+                else item.optString("version")
             val body = item.optString("body").trim().take(16000)
-            if (!versionPattern.matches(version) || body.isBlank()) null else ReleaseHistoryEntry(
+            if (ParsedVersion.parse(version) == null || (!github && body.isBlank())) null else ReleaseHistoryEntry(
                 version, if (github) item.optString("published_at").take(10) else item.optString("date"), body)
         }
     }
@@ -32,10 +33,9 @@ object ReleaseHistory {
             .getOrDefault(emptyList())
 
     private fun merge(local: List<ReleaseHistoryEntry>, remote: List<ReleaseHistoryEntry>) =
-        (remote + local).distinctBy { it.version }.sortedWith(compareByDescending<ReleaseHistoryEntry> {
-            val v = it.version.split('.').map(String::toLong)
-            v[0] * 100000000L + v[1] * 10000L + v[2]
-        })
+        (remote.filter { it.body.isNotBlank() } + local + remote)
+            .distinctBy { it.version }
+            .sortedByDescending { ParsedVersion.parse(it.version) }
 
     suspend fun cached(context: Context): List<ReleaseHistoryEntry> = withContext(Dispatchers.IO) {
         val saved = context.getSharedPreferences("release_history", Context.MODE_PRIVATE).getString("github", null)
@@ -83,7 +83,9 @@ object ReleaseHistory {
         }
     }
 
-    fun plainNotes(body: String): String = body.lineSequence()
+    fun plainNotes(body: String): String = body
+        .replace(Regex("""<!--[\s\S]*?-->"""), "")
+        .lineSequence()
         .filterNot { it.startsWith("SHA-256") || it.startsWith("安装包：") }
         .joinToString("\n") { it.trimStart('#', ' ').replace(Regex("\\[([^]]+)]\\([^)]+\\)"), "$1").replace("**", "").replace("`", "") }
         .trim()

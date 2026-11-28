@@ -2,7 +2,6 @@ package com.xiaomanjun.sleepdownschedule.feature.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -55,12 +54,20 @@ internal fun GlassAppearanceEditor(state: AppState, backdrop: Backdrop?) {
     }
     fun apply() {
         if (saving) return
+        val configToSave = configDraft
+        val presentationToSave = presentationDraft
+        val glassToSave = draft
+        val encodedToSave = encoded
         saving = true
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { app.repository.saveConfigChanges(configEntry, configDraft) }
-                store.presentation(presentationDraft); store.saveGlass(draft)
-                configEntry = configDraft; presentationEntry = presentationDraft; entry = encoded
+                withContext(Dispatchers.IO) { app.repository.saveConfigChanges(configEntry, configToSave) }
+                configEntry = configToSave
+                store.presentation(presentationToSave)
+                presentationEntry = presentationToSave
+                store.saveGlass(glassToSave)
+                entry = encodedToSave
+                if (encoded != entry) store.previewGlass(GlassAppearance.decode(encoded))
                 notice = "外观已应用，三种材质参数分别保留"
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (error: Exception) { notice = error.message ?: "外观保存失败，请重试" }
@@ -81,10 +88,12 @@ internal fun GlassAppearanceEditor(state: AppState, backdrop: Backdrop?) {
             catch (error: Exception) { notice = error.message ?: "壁纸读取失败" }
         }
     }
-    LazyColumn(Modifier.fillMaxSize().imePadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = detailContentTopPadding() + 16.dp,
-            bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    SleepDownSecondaryPageList(
+        contentTopPadding = detailContentTopPadding() + 16.dp,
+        contentBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp,
+        modifier = Modifier.fillMaxSize().imePadding(),
+        sectionSpacing = 16.dp
+    ) {
         item {
             Column {
                 if (overviewPreview) LiquidGlassDockPreview(state.copy(config = configDraft), com.xiaomanjun.sleepdownschedule.glass.ui.appUsesDarkTheme(configDraft))
@@ -109,8 +118,8 @@ internal fun GlassAppearanceEditor(state: AppState, backdrop: Backdrop?) {
         if (group == 0) item {
             SettingsGroup(backdrop, configDraft) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SettingsActionButton("选择壁纸", backdrop, onClick = { chooseWallpaper.launch(arrayOf("image/*")) })
-                    SettingsActionButton("使用简洁背景", backdrop, onClick = { configDraft = configDraft.copy(wallpaperUri = null,
+                    GlassEditorActionButton("选择壁纸", backdrop, onClick = { chooseWallpaper.launch(arrayOf("image/*")) })
+                    GlassEditorActionButton("使用简洁背景", backdrop, onClick = { configDraft = configDraft.copy(wallpaperUri = null,
                         defaultWallpaperStyle = com.xiaomanjun.sleepdownschedule.model.DefaultWallpaperStyle.NONE) })
                     Text("按原有居中裁剪规则显示；精细裁剪仍可在主页外观中调整。", style = MaterialTheme.typography.bodySmall)
                 }
@@ -174,11 +183,11 @@ internal fun GlassAppearanceEditor(state: AppState, backdrop: Backdrop?) {
         item {
             SettingsGroup(backdrop, state.config) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SettingsActionButton(if (draft.style == GlassStyle.LIQUID) "恢复原版液态玻璃" else "恢复当前材质默认值", backdrop,
+                    GlassEditorActionButton(if (draft.style == GlassStyle.LIQUID) "恢复原版液态玻璃" else "恢复当前材质默认值", backdrop,
                         onClick = { update(GlassParameters.defaults(draft.style)) })
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SettingsActionButton("取消预览", backdrop, onClick = ::cancelPreview, modifier = Modifier.weight(1f))
-                        SettingsActionButton("应用", backdrop, onClick = ::apply, modifier = Modifier.weight(1f))
+                        GlassEditorActionButton("取消预览", backdrop, onClick = ::cancelPreview, modifier = Modifier.weight(1f))
+                        GlassEditorActionButton("应用", backdrop, onClick = ::apply, modifier = Modifier.weight(1f))
                     }
                     notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Text("退出页面不会自动保存预览；只有应用后才写入。", style = MaterialTheme.typography.bodySmall)

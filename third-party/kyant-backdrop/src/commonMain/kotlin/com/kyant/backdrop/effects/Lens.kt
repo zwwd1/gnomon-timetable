@@ -18,7 +18,9 @@ fun BackdropEffectScope.lens(
     @FloatRange(from = 0.0) refractionHeight: Float,
     @FloatRange(from = 0.0) refractionAmount: Float,
     depthEffect: Boolean = false,
-    chromaticAberration: Boolean = false
+    chromaticAberration: Boolean = false,
+    dispersionStrength: Float = 1f,
+    opticalInsetPx: Float = 0f
 ) {
     if (!isRuntimeShaderSupported()) return
     if (refractionHeight <= 0f || refractionAmount <= 0f) return
@@ -50,7 +52,8 @@ fun BackdropEffectScope.lens(
                 setFloatUniform("refractionAmount", -refractionAmount)
                 setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
                 if (chromaticAberration) {
-                    setFloatUniform("chromaticAberration", 1f)
+                    setFloatUniform("chromaticAberration", dispersionStrength.coerceIn(0f, 2f))
+                    setFloatUniform("opticalInset", opticalInsetPx.coerceIn(0f, size.minDimension * .2f))
                 }
             }
             RuntimeShaderEffect(shader, "content")

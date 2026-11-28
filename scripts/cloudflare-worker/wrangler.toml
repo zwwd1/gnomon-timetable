@@ -1,0 +1,11 @@
+name = "gnomon-presence"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+
+[[durable_objects.bindings]]
+name = "PRESENCE"
+class_name = "Presence"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Presence"]

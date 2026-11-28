@@ -30,6 +30,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -59,7 +60,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.Card
-import androidx.compose.material3.Icon
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.AppIcon as Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -328,6 +329,7 @@ private data class EduSchoolAdapterGroup(
     val adapters: List<EduAdapter>
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EduSchoolIndexedSelectScreen(
     state: AppState,
@@ -359,8 +361,10 @@ fun EduSchoolIndexedSelectScreen(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val topPadding = detailContentTopPadding()
-    val schoolGroups = remember(adapters) {
+    var toolsSelected by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val schoolGroups = remember(adapters, toolsSelected) {
         adapters
+            .filter { (it.isGeneralEduTool() || it.isAiEduImportTool()) == toolsSelected }
             .groupBy { it.school.id }
             .values
             .map { schoolAdapters ->
@@ -393,7 +397,7 @@ fun EduSchoolIndexedSelectScreen(
     val sectionPositions = remember(grouped, aiEduSchools, pinnedSchools) {
         val aiSectionSize = if (aiEduSchools.isEmpty()) 0 else 2
         val pinnedSectionSize = if (pinnedSchools.isEmpty()) 0 else 2
-        var index = aiSectionSize + pinnedSectionSize
+        var index = 1 + aiSectionSize + pinnedSectionSize
         buildMap {
             grouped.forEach { (letter, _) ->
                 put(letter, index)
@@ -529,17 +533,36 @@ fun EduSchoolIndexedSelectScreen(
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.nestedScroll(keyboardDismissScrollConnection),
+                modifier = Modifier.padding(top = topPadding).nestedScroll(keyboardDismissScrollConnection),
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = topPadding + 12.dp,
+                    top = 12.dp,
                     bottom = DockScrollPadding
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                if (adapters.isEmpty()) {
-                    item { Text("没有找到学校适配资源", color = MaterialTheme.colorScheme.error) }
+                item(key = "edu-import-kind") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        listOf("学校导入", "通用工具").forEachIndexed { index, label ->
+                            val active = toolsSelected == (index == 1)
+                            com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownCapsuleButton(
+                                label, modifier = Modifier.weight(1f),
+                                style = if (active) com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownActionStyle.Primary
+                                    else com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownActionStyle.Secondary,
+                                onClick = {
+                                    if (!active) {
+                                        toolsSelected = index == 1
+                                        scope.launch { listState.scrollToItem(0) }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+                if (schoolGroups.isEmpty()) {
+                    item { Text(if (toolsSelected) "没有找到通用导入工具" else "没有找到学校适配资源",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 } else {
                     if (aiEduSchools.isNotEmpty()) {
                         item(key = "ai-edu-title") { GlassPreferenceCategory("AI教务导入") }
@@ -566,7 +589,11 @@ fun EduSchoolIndexedSelectScreen(
                         }
                     }
                     grouped.forEach { (letter, list) ->
-                        item(key = "section-$letter") { GlassPreferenceCategory(letter) }
+                        stickyHeader(key = "section-$letter") {
+                            Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = .94f))) {
+                                GlassPreferenceCategory(letter)
+                            }
+                        }
                         item(key = "section-card-$letter") {
                             EduSchoolGroupCard(
                                 schools = list,
@@ -582,6 +609,20 @@ fun EduSchoolIndexedSelectScreen(
         }
         // In the detail scaffold this dock is mounted by the root-level sibling host below the
         // Miuix Scaffold. The fallback keeps previews/other callers usable before that host exists.
+        if (listState.firstVisibleItemIndex > 0 && imeLift < 1.dp) {
+            com.xiaomanjun.sleepdownschedule.app.ui.TopGlassIconButton(
+                backdrop = overlayBackdrop,
+                config = state.config,
+                iconRes = R.drawable.ic_go_top,
+                contentDescription = "回到顶部",
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    scope.launch { listState.animateScrollToItem(0) }
+                },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = topPadding + 4.dp, end = 20.dp).size(40.dp),
+                buttonHeight = 40.dp
+            )
+        }
         if (!rootOverlayMounted) {
             EduSchoolDockViewport { bottomInset ->
             EduSchoolSearchDock(
@@ -794,7 +835,7 @@ private fun EduAlphabetRailDock(
                                             if (index == lastIndex) continue
                                             lastIndex = index
                                             railPointerIndex = index
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                             sectionPositions[letters[index]]?.let { position ->
                                                 scope.launch { listState.scrollToItem(position) }
                                             }
@@ -837,7 +878,7 @@ private fun EduAlphabetRailDock(
                                                 interactionSource = remember { MutableInteractionSource() },
                                                 indication = null
                                             ) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                                 sectionPositions[letter]?.let { position ->
                                                     scope.launch { listState.animateScrollToItem(position) }
                                                 }

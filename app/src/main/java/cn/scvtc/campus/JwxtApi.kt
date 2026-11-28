@@ -22,6 +22,7 @@ class JwxtCookieJar : CookieJar {
         CookieManager.getInstance().getCookie(url.toString()).orEmpty().split(';')
             .mapNotNull { Cookie.parse(url,it.trim()) }
     override fun saveFromResponse(url: HttpUrl,cookies: List<Cookie>) {
+        if(cookies.isEmpty())return
         val manager=CookieManager.getInstance()
         cookies.forEach { manager.setCookie(url.toString(),it.toString()) }
         manager.flush()
@@ -33,21 +34,43 @@ data class JwxtSchedule(val extraction:Extraction,val recipe:QueryRecipe)
 
 /** Endpoints and JSON parameters observed in the actual official student's SPA.
  * No hash route is sent as an HTTP API, and no HTML is accepted as student data. */
-class JwxtApi(private val client:OkHttpClient=OkHttpClient.Builder()
-    .cookieJar(JwxtCookieJar()).followRedirects(false).followSslRedirects(false)
-    .connectTimeout(15,TimeUnit.SECONDS).readTimeout(30,TimeUnit.SECONDS).callTimeout(40,TimeUnit.SECONDS).build(),
+class JwxtApi(private val client:OkHttpClient=sharedClient,
     private val headers:(String)->Map<String,String> = {emptyMap()}) {
     companion object {
+        // Authentication remains scoped by WebView cookies and per-request headers.
+        // Reuse sockets/dispatcher across reads instead of rebuilding a pool per page.
+        private val sharedClient by lazy {
+            OkHttpClient.Builder().cookieJar(JwxtCookieJar())
+                .followRedirects(false).followSslRedirects(false)
+                .connectTimeout(15,TimeUnit.SECONDS).readTimeout(30,TimeUnit.SECONDS)
+                .callTimeout(40,TimeUnit.SECONDS).build()
+        }
+        private val hiddenStudentField=Regex("(?i)password|pwd|token|cookie|authorization|csrf|session")
         const val BASE=School.ORIGIN+"/jwgr/api/"
         const val IDENTITY=BASE+"student/studentInfo/querySelf"
         const val TERM=BASE+"baseInfo/semester/selectCurrentXnXq"
         const val TERMS=BASE+"baseInfo/semester/selectXnXqListTy"
         const val SCHEDULE=BASE+"arrange/CourseScheduleAllQuery/studentCourseSchedule"
+        private val loginRedirects = setOf(301, 302, 303, 307, 308)
         // The actual official range control accepts through week 30. The
         // calendar can extend it; student/semester/course values are never fixed.
         const val OBSERVED_MAX_WEEK=30
     }
-    private suspend fun json(url:String,body:String?=null):String=withContext(Dispatchers.IO) {
+    private data class ApiResponse(val text:String,val root:JsonObject)
+    private data class HttpReply(val status: Int, val text: String, val location: String?)
+
+    private fun isLoginRedirect(status: Int, request: HttpUrl, location: String?): Boolean {
+        if (status !in loginRedirects || location == null) return false
+        val target = request.resolve(location) ?: return false
+        if (!target.isHttps || target.port != 443 || target.username.isNotEmpty() || target.password.isNotEmpty()) return false
+        return when (target.host) {
+            "cas.scvtc.edu.cn" -> target.encodedPath.startsWith("/cas/")
+            request.host -> target.encodedPath == "/jwgr/api/api/cas/login"
+            else -> false
+        }
+    }
+
+    private suspend fun json(url:String,body:String?=null):ApiResponse=withContext(Dispatchers.IO) {
         require(url in setOf(IDENTITY,TERM,TERMS,SCHEDULE)+JwxtServices.endpoints.values) {"未核验的教务接口"}
         // Actual official interceptor: seconds + public protocol salt "lyedu".
         // Generate a new nonce for every request, including the recovery retry.
@@ -62,11 +85,12 @@ class JwxtApi(private val client:OkHttpClient=OkHttpClient.Builder()
         }
         request.header("csrfToken",csrf).header("Accept","application/json, text/plain, */*")
         if(body!=null)request.header("Origin",School.ORIGIN).post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
-        val call=client.newCall(request.build())
+        val httpRequest = request.build()
+        val call=client.newCall(httpRequest)
         if(url==IDENTITY)call.timeout().timeout(12,TimeUnit.SECONDS)
         // Stop the socket at cancellation; a blocking execute() completion
         // handler cannot interrupt its own suspended coroutine in time.
-        val raw=suspendCancellableCoroutine<Pair<Int,String>> { continuation ->
+        val raw=suspendCancellableCoroutine<HttpReply> { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object:Callback {
                 override fun onFailure(call:Call,e:java.io.IOException) {
@@ -82,15 +106,18 @@ class JwxtApi(private val client:OkHttpClient=OkHttpClient.Builder()
                                 output.write(block,0,count)
                             }
                         }
-                        it.code to output.toString("UTF-8")
+                        HttpReply(it.code, output.toString("UTF-8"), it.header("Location"))
                     } }
                     if(continuation.isActive)continuation.resumeWith(result)
                 }
             })
         }
         currentCoroutineContext().ensureActive()
-        val (status,text)=raw
-        if(status in setOf(401,403) || status in 300..399)throw JwxtAuthenticationRequired()
+        val (status, text, location) = raw
+        if (status == 401 || status == 403 || isLoginRedirect(status, httpRequest.url, location)) {
+            throw JwxtAuthenticationRequired()
+        }
+        if (status in 300..399) throw JwxtServiceUnavailable(status)
         if(status in setOf(408,429) || status in 500..599) {
             // The school's expired-session response also uses HTTP 510.
             val code=runCatching { Json.parseToJsonElement(text).jsonObject["code"]?.jsonPrimitive?.content }.getOrNull()
@@ -106,30 +133,30 @@ class JwxtApi(private val client:OkHttpClient=OkHttpClient.Builder()
         if(code in setOf("401","403","51000010","53000010"))throw JwxtAuthenticationRequired()
         check(status in 200..299) {"教务接口 HTTP $status；原数据保留"}
         check(code in setOf("200","0") && root["success"]?.jsonPrimitive?.booleanOrNull!=false) {"教务业务响应未成功；原数据保留"}
-        text
+        ApiResponse(text,root)
     }
     suspend fun student(expected:String):JwxtStudent {
         val body=json(IDENTITY,"{}")
-        val account=OfficialIdentity.account(body)
+        val account=OfficialIdentity.account(body.text)
         check(account.isNotBlank()) {"学生身份 API 未返回唯一有效学生；原数据保留"}
         check(expected.isBlank() || account==expected) {"ACCOUNT_MISMATCH：官方账号与当前缓存账号不同"}
-        val rows=Json.parseToJsonElement(body).jsonObject["data"]!!.jsonObject["rows"]!!.jsonArray
+        val rows=body.root["data"]!!.jsonObject["rows"]!!.jsonArray
         val fields=rows.single().jsonObject.mapNotNull { (key,value) ->
-            (value as? JsonPrimitive)?.contentOrNull?.takeUnless { Regex("(?i)password|pwd|token|cookie|authorization|csrf|session").containsMatchIn(key) }?.let { key to it }
+            (value as? JsonPrimitive)?.contentOrNull?.takeUnless { hiddenStudentField.containsMatchIn(key) }?.let { key to it }
         }.toMap()
         return JwxtStudent(account,fields)
     }
     suspend fun calendar():Pair<OfficialTerm,List<Int>> {
         val body=json(TERM)
-        val term=OfficialSemester.parse(body)?:error("正式学期 API 结构已变化；原课表保留")
-        val end=java.time.LocalDate.parse(Json.parseToJsonElement(body).jsonObject["data"]!!.jsonObject["jsrq"]!!.jsonPrimitive.content)
+        val term=OfficialSemester.parse(body.text)?:error("正式学期 API 结构已变化；原课表保留")
+        val end=java.time.LocalDate.parse(body.root["data"]!!.jsonObject["jsrq"]!!.jsonPrimitive.content)
         val last=(java.time.temporal.ChronoUnit.WEEKS.between(term.firstMonday,end)+1).toInt()
         val maximum=maxOf(OBSERVED_MAX_WEEK,last)
         require(maximum in 1..100)
         return term to (1..maximum).toList()
     }
     suspend fun semesters():List<String> {
-        val rows=Json.parseToJsonElement(json(TERMS)).jsonObject["data"]?.jsonArray
+        val rows=json(TERMS).root["data"]?.jsonArray
             ?:error("PAGE_CHANGED：学期列表结构变化")
         val terms=rows.map{it.jsonPrimitive.content}
         require(terms.isNotEmpty() && terms.size<=200 && terms.distinct().size==terms.size &&
@@ -140,7 +167,7 @@ class JwxtApi(private val client:OkHttpClient=OkHttpClient.Builder()
     suspend fun service(module:String,account:String,term:String):Extraction {
         val endpoint=JwxtServices.endpoints[module]?:error("此模块尚未核验 JSON 接口")
         if(module=="credits") {
-            val value=Json.parseToJsonElement(json(endpoint,"{}")).jsonObject["data"]?.jsonPrimitive?.contentOrNull
+            val value=json(endpoint,"{}").root["data"]?.jsonPrimitive?.contentOrNull
                 ?:error("PAGE_CHANGED：毕业学分接口结构变化")
             require(value.toBigDecimalOrNull()?.signum()?.let{it>=0}==true){"毕业学分结果无效"}
             return Extraction(module,account,term,endpoint,records=listOf(NativeRecord("毕业学分要求",mapOf("毕业学分要求" to value))),full=true)
@@ -148,7 +175,7 @@ class JwxtApi(private val client:OkHttpClient=OkHttpClient.Builder()
         val records=mutableListOf<NativeRecord>();val seen=mutableSetOf<String>();var expectedTotal:Int?=null
         for(page in 1..50) {
             currentCoroutineContext().ensureActive()
-            val data=Json.parseToJsonElement(json(endpoint,JwxtServices.pageBody(module,page))).jsonObject["data"]?.jsonObject
+            val data=json(endpoint,JwxtServices.pageBody(module,page)).root["data"]?.jsonObject
                 ?:error("PAGE_CHANGED：成绩接口结构变化")
             val total=data["total"]?.jsonPrimitive?.intOrNull?:error("成绩没有有效分页总数")
             check(total in 0..5000 && (expectedTotal==null || expectedTotal==total)){"成绩分页范围变化；原记录保留"}
@@ -173,7 +200,7 @@ class JwxtApi(private val client:OkHttpClient=OkHttpClient.Builder()
             put("startWeek",weeks.first().toString());put("stopWeek",weeks.last())
             put("weeks",JsonArray(weeks.map(::JsonPrimitive)))
         }.toString()
-        val raw=ScvtcParser.api(json(SCHEDULE,body),SCHEDULE,"schedule",account,term,weeks)
+        val raw=ScvtcParser.api(json(SCHEDULE,body).text,SCHEDULE,"schedule",account,term,weeks)
         require(raw.warnings.isEmpty() && (raw.meetings.isNotEmpty() || raw.emptyConfirmed)) {"课表 JSON 未完整识别；原课程保留"}
         // Exactly these weeks were requested with a successful JSON response.
         // The existing write guard still rejects an unproved empty full term.

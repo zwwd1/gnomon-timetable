@@ -29,16 +29,18 @@ internal fun Modifier.presetCourseCardHighlight(
         addOutline(shape.createOutline(rect.size, layoutDirection, this@drawWithCache))
         translate(rect.topLeft)
     }
-    // Fixed opposing glints follow card-local geometry, never wallpaper luminance or position.
+    // Specular diagonal liquid-glass catchlights: luminous top-left and bottom-right bevel with thin clear side rims.
+    val edgeAlpha = (alpha * 0.28f).coerceIn(0f, 1f)
+    val peakAlpha = (alpha * 1.15f).coerceIn(0f, 0.72f)
     val brush = Brush.linearGradient(
-        0f to Color.White.copy(alpha = alpha),
-        0.38f to Color.White.copy(alpha = alpha * 0.24f),
-        0.62f to Color.White.copy(alpha = alpha * 0.24f),
-        1f to Color.White.copy(alpha = alpha),
+        0f to Color.White.copy(alpha = peakAlpha),
+        0.32f to Color.White.copy(alpha = edgeAlpha),
+        0.68f to Color.White.copy(alpha = edgeAlpha),
+        1f to Color.White.copy(alpha = peakAlpha * 0.82f),
         start = rect.topLeft,
         end = rect.bottomRight
     )
-    val stroke = Stroke(ceil(0.5.dp.toPx().coerceAtMost(rect.size.minDimension / 2f)) * 2f)
+    val stroke = Stroke(ceil(0.55.dp.toPx().coerceAtMost(rect.size.minDimension / 2f)) * 2f)
     onDrawWithContent {
         drawContent()
         if (enabled() && rect.width > 0f && rect.height > 0f) {

@@ -11,15 +11,12 @@ import com.xiaomanjun.sleepdownschedule.feature.home.week.*
 import com.xiaomanjun.sleepdownschedule.app.config.SleepDownRemoteConfig
 import com.xiaomanjun.sleepdownschedule.core.remoteconfig.*
 import com.xiaomanjun.sleepdownschedule.feature.importing.*
-import com.xiaomanjun.sleepdownschedule.core.identity.AppDistribution
 import com.xiaomanjun.sleepdownschedule.core.identity.AppIconManager
 import com.xiaomanjun.sleepdownschedule.core.identity.AppIconMode
 import com.xiaomanjun.sleepdownschedule.core.identity.AppIconStyle
-import com.xiaomanjun.sleepdownschedule.feature.update.GiteeAppUpdater
 import com.xiaomanjun.sleepdownschedule.feature.agent.*
 import android.content.Context
 import android.net.Uri
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -83,17 +80,7 @@ fun GeneralSettingsScreen(
     val topPadding = detailContentTopPadding()
     val experiencePrefs=remember(context){cn.scvtc.campus.AppExperiencePreferences.get(context)}
     val experience by experiencePrefs.state.collectAsStateWithLifecycle()
-    var systemAnimationsEnabled by remember { mutableStateOf(android.animation.ValueAnimator.areAnimatorsEnabled()) }
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                systemAnimationsEnabled = android.animation.ValueAnimator.areAnimatorsEnabled()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    val systemAnimationsEnabled = LocalSystemAnimationsEnabled.current
     var draft by remember(state.config.id) { mutableStateOf(state.config) }
     var hasLocalEdits by remember(state.config.id) { mutableStateOf(false) }
     var dayViewMode by remember(context, state.config.id) {
@@ -113,7 +100,6 @@ fun GeneralSettingsScreen(
     var appIconStyle by remember(context) {
         mutableStateOf(AppIconManager.currentStyle(context))
     }
-    var includeBetaUpdates by remember(context) { mutableStateOf(GiteeAppUpdater.includesBeta(context)) }
     LaunchedEffect(state.config) {
         if (hasLocalEdits) {
             val rebased = state.config.withGeneralSettingsFrom(draft)
@@ -152,7 +138,7 @@ fun GeneralSettingsScreen(
                 SettingsGroup(backdrop = backdrop, config = visualConfig, modifier = Modifier.fillMaxWidth()) {
                     SettingsToggleRow(
                         title = "跟随系统",
-                        subtitle = "开启后将跟随系统切换浅色或深色模式。",
+                        subtitle = "开启时随系统切换。关闭后，在下方选择固定的浅色或深色。",
                         checked = draft.followSystemDarkMode,
                         backdrop = backdrop,
                         onCheckedChange = { applyChange(draft.copy(followSystemDarkMode = it)) }
@@ -166,6 +152,18 @@ fun GeneralSettingsScreen(
                         onClick = onOpenLiquidGlass
                     )
                     SettingsDivider()
+                    SettingsDefaultWallpaperRow(
+                        selected = draft.defaultWallpaperStyle,
+                        backdrop = backdrop,
+                        config = visualConfig,
+                        onSelected = { applyChange(draft.copy(defaultWallpaperStyle = it)) }
+                    )
+                }
+            }
+        }
+        item(key = "general-icon") {
+            GlassPreferenceSection("桌面图标 · 全部课表") {
+                SettingsGroup(backdrop = backdrop, config = visualConfig, modifier = Modifier.fillMaxWidth()) {
                     SettingsAppIconStyleRow(
                         selected = appIconStyle,
                         backdrop = backdrop,
@@ -187,6 +185,12 @@ fun GeneralSettingsScreen(
                     )
                 }
             }
+        }
+        item(key = "general-accent") {
+            GlassPreferenceSection("图标与强调色") { DeviceAppearanceControls(visualConfig, backdrop) }
+        }
+        item(key = "general-privacy") {
+            GlassPreferenceSection("隐私防护") { DevicePrivacyControls(visualConfig, backdrop) }
         }
         item(key = "general-layout-mode") {
             GlassPreferenceSection("首页与模式") {
@@ -244,13 +248,87 @@ fun GeneralSettingsScreen(
                     SettingsToggleRow("周课表卡片显示教师", "全部课表 · 详情始终保留完整教师", experience.showTeacher, backdrop) {
                         experiencePrefs.presentation(experience.copy(showTeacher = it))
                     }
+
+                }
+            }
+        }
+        item(key="general-navigation") {
+            GlassPreferenceSection("画面与流畅度 · 全部课表") {
+                SettingsGroup(backdrop, visualConfig) {
+                    SleepDownLiquidDropdownPreference(items = listOf("完整", "均衡", "低负载"),
+                        selectedIndex = if (experience.materialQuality >= .9f) 0 else if (experience.materialQuality >= .7f) 1 else 2,
+                        title = "材质质量", summary = "完整显示所选材质效果，均衡减轻渲染开销，低负载进一步减弱光学效果。",
+                        backdrop = backdrop, config = visualConfig, insideMargin = PaddingValues(14.dp),
+                        maxHeight = 250.dp, onExpandedChange = {}, onSelectedIndexChange = {
+                            experiencePrefs.presentation(experience.copy(materialQuality = listOf(1f, .75f, .5f)[it]))
+                        })
                     SettingsDivider()
-                    SettingsDefaultWallpaperRow(
-                        selected = draft.defaultWallpaperStyle,
-                        backdrop = backdrop,
-                        config = visualConfig,
-                        onSelected = { applyChange(draft.copy(defaultWallpaperStyle = it)) }
-                    )
+                    SettingsToggleRow("启动时暂降材质质量", "开启可减轻首屏开销，稳定后恢复所选质量；关闭则从第一帧保持所选效果。", experience.adaptiveStartupGlass, backdrop) {
+                        experiencePrefs.presentation(experience.copy(adaptiveStartupGlass = it))
+                    }
+
+                }
+            }
+        }
+        item(key = "general-feedback") {
+            GlassPreferenceSection("操作与反馈 · 全部课表") {
+                SettingsGroup(backdrop, visualConfig) {
+                    SettingsToggleRow("预测性返回", "应用内弹层随手势移动，取消时回到原位", experience.predictiveBack, backdrop) {
+                        experiencePrefs.presentation(experience.copy(predictiveBack = it))
+                    }
+                    SettingsDivider()
+                    SettingsToggleRow("应用触感反馈", "点击、拖动与选择时的振动", experience.haptics, backdrop) {
+                        experiencePrefs.presentation(experience.copy(haptics = it))
+                    }
+                }
+            }
+        }
+        item(key = "general-dock") {
+            GlassPreferenceSection("底部导航入口") {
+                SettingsGroup(backdrop=backdrop,config=visualConfig) {
+                    cn.scvtc.campus.AppExperiencePreferences.destinations.forEach { (id,title) ->
+                        if(id=="settings") Text("个人中心 · 固定保留",Modifier.padding(16.dp))
+                        else SettingsToggleRow(title=title,subtitle="在底栏显示此入口",checked=id in experience.dock,
+                            backdrop=backdrop,onCheckedChange={enabled ->
+                                experiencePrefs.dock(if(enabled)experience.dock.filter{it!="settings"}+id+"settings" else experience.dock.filter{it!=id})
+                            })
+                    }
+                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 16.dp)) {
+                        SleepDownCapsuleButton(
+                            "恢复默认三栏",
+                            onClick = { experiencePrefs.dock(cn.scvtc.campus.DefaultDockDestinations) },
+                            style = SleepDownActionStyle.Secondary,
+                            enabled = experience.dock != cn.scvtc.campus.DefaultDockDestinations
+                        )
+                    }
+                }
+            }
+        }
+        item(key = "general-system-behavior") {
+            GlassPreferenceSection("系统行为") {
+                SettingsGroup(backdrop = backdrop, config = visualConfig, modifier = Modifier.fillMaxWidth()) {
+                SettingsToggleRow(title="启动入场动画",subtitle="短暂淡入首屏；关闭后直接显示。遵循系统动画设置。",checked=experience.entranceAnimation,
+                    backdrop=backdrop,onCheckedChange=experiencePrefs::entrance)
+                SettingsDivider()
+                SettingsToggleRow(
+                    title = "减少动效",
+                    subtitle = if (systemAnimationsEnabled) "打开后，共享界面的过渡直接完成。关闭时跟随系统设置。"
+                    else "系统已关闭动画。系统恢复动画后，应用仍会遵循此开关。",
+                    checked = experience.reduceMotion,
+                    backdrop = backdrop,
+                    onCheckedChange = experiencePrefs::reduceMotion
+                )
+                SettingsDivider()
+                SettingsToggleRow(
+                    title = "隐藏后台卡片",
+                    subtitle = "以任意方式离开应用后，都从最近任务列表中隐藏本应用。",
+                    checked = draft.hideFromRecents,
+                    backdrop = backdrop,
+                    onCheckedChange = {
+                        com.xiaomanjun.sleepdownschedule.app.config.DeviceExperience.setHideRecents(it)
+                        applyChange(draft.copy(hideFromRecents = it))
+                    }
+                )
                 }
             }
         }
@@ -263,71 +341,6 @@ fun GeneralSettingsScreen(
                 }
                 Text("主题、首页模式和背景跟随当前课表；时间栏、休息分隔、材质质量与操作偏好适用于全部课表。",
                     modifier = Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        item(key="general-navigation") {
-            GlassPreferenceSection("操作偏好 · 全部课表") {
-                SettingsGroup(backdrop, visualConfig) {
-                    SleepDownLiquidDropdownPreference(items = listOf("完整", "均衡", "低负载"),
-                        selectedIndex = if (experience.materialQuality >= .9f) 0 else if (experience.materialQuality >= .7f) 1 else 2,
-                        title = "材质质量", summary = "完整保留模糊、折射与色散；均衡和低负载降低光学开销。由你选择，不按机型锁定。",
-                        backdrop = backdrop, config = visualConfig, insideMargin = PaddingValues(14.dp),
-                        maxHeight = 250.dp, onExpandedChange = {}, onSelectedIndexChange = {
-                            experiencePrefs.presentation(experience.copy(materialQuality = listOf(1f, .75f, .5f)[it]))
-                        })
-                    SettingsDivider()
-                    SettingsToggleRow("启动时暂降材质质量", "开启可减轻首屏开销，稳定后恢复所选质量；关闭则从第一帧保持所选效果。", experience.adaptiveStartupGlass, backdrop) {
-                        experiencePrefs.presentation(experience.copy(adaptiveStartupGlass = it))
-                    }
-                    SettingsDivider()
-                    SettingsToggleRow("预测性返回", "二级页面跟随手势，取消时回到原位", experience.predictiveBack, backdrop) {
-                        experiencePrefs.presentation(experience.copy(predictiveBack = it))
-                    }
-                    SettingsDivider()
-                    SettingsToggleRow("应用触感反馈", "点击、拖动与选择时的振动", experience.haptics, backdrop) {
-                        experiencePrefs.presentation(experience.copy(haptics = it))
-                    }
-                }
-            }
-            GlassPreferenceSection("底部导航入口") {
-                SettingsGroup(backdrop=backdrop,config=visualConfig) {
-                    cn.scvtc.campus.AppExperiencePreferences.destinations.forEach { (id,title) ->
-                        if(id=="settings") Text("个人中心 · 固定保留",Modifier.padding(16.dp))
-                        else SettingsToggleRow(title=title,subtitle="在底栏显示此入口",checked=id in experience.dock,
-                            backdrop=backdrop,onCheckedChange={enabled ->
-                                experiencePrefs.dock(if(enabled)experience.dock.filter{it!="settings"}+id+"settings" else experience.dock.filter{it!=id})
-                            })
-                    }
-                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 16.dp)) {
-                        SettingsActionButton("恢复默认三栏",backdrop,onClick={experiencePrefs.dock(cn.scvtc.campus.DefaultDockDestinations)})
-                    }
-                }
-            }
-        }
-        item(key = "general-system-behavior") {
-            GlassPreferenceSection("系统行为") {
-                SettingsGroup(backdrop = backdrop, config = visualConfig, modifier = Modifier.fillMaxWidth()) {
-                SettingsToggleRow(title="启动入场动画",subtitle="短暂淡入首屏；关闭后直接显示。遵循系统动画设置。",checked=experience.entranceAnimation,
-                    backdrop=backdrop,onCheckedChange=experiencePrefs::entrance)
-                SettingsDivider()
-                SettingsNavigationRow("系统动画", if (systemAnimationsEnabled) "系统动画已开启；应用保留完整过渡。" else "系统动画已关闭，过渡会直接完成。可在系统设置将“动画时长缩放”调至 1 倍。",
-                    onClick = {
-                        runCatching { context.startActivity(android.content.Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
-                            .onFailure { android.widget.Toast.makeText(context, "请在系统设置中搜索动画或开发者选项", android.widget.Toast.LENGTH_LONG).show() }
-                    })
-                SettingsDivider()
-                SettingsToggleRow(
-                    title = "隐藏后台卡片",
-                    subtitle = "以任意方式离开应用后，都从最近任务列表中隐藏本应用。",
-                    checked = draft.hideFromRecents,
-                    backdrop = backdrop,
-                    onCheckedChange = { applyChange(draft.copy(hideFromRecents = it)) }
-                )
-                SettingsDivider()
-                SettingsNavigationRow("更新设置", "版本、检查、更新提醒与 Beta 选项", onClick = {
-                    context.startActivity(android.content.Intent(context, com.xiaomanjun.sleepdownschedule.SettingsDetailActivity::class.java).putExtra("settings_page", "Updates"))
-                })
-                }
             }
         }
     }
@@ -1084,7 +1097,8 @@ fun AiImportSettingsSection(
                                 .onFailure { testResult = it.message ?: "网络诊断失败" }
                         }
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    monochrome = true
                 )
                 SettingsActionButton(
                     "测试连接",

@@ -7,17 +7,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import cn.scvtc.campus.guide.SchoolGuideDeck
 import cn.scvtc.campus.guide.SchoolGuidePresentation
-import com.kyant.backdrop.Backdrop
 import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.ImmersiveGuideWindow
 import com.xiaomanjun.sleepdownschedule.model.ScheduleConfigEntity
 
 @Composable
-fun SchoolUsageGuide(config: ScheduleConfigEntity, backdrop: Backdrop?, onDismiss: () -> Unit, onConnect: () -> Unit) {
+fun SchoolUsageGuide(config: ScheduleConfigEntity, onDismiss: () -> Unit, onConnect: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.applicationContext.getSharedPreferences("school-illustrated-guide-v2", Context.MODE_PRIVATE) }
     val initialPage = remember(prefs) { prefs.getInt("page", 0).coerceIn(0, 5) }
     var welcomeVisible by remember { mutableStateOf(initialPage == 0) }
-    val reduceMotion = !android.animation.ValueAnimator.areAnimatorsEnabled()
+    val reduceMotion = LocalAppExperience.current.reduceMotion || !android.animation.ValueAnimator.areAnimatorsEnabled()
     ImmersiveGuideWindow(onDismiss, lightSystemBars = if (welcomeVisible) false else null) {
       CompositionLocalProvider(cn.scvtc.campus.guide.LocalGuideExampleConfig provides config) {
       SchoolGuidePresentation(warm = true, initialPage = initialPage,

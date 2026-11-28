@@ -7,8 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -29,9 +27,6 @@ import com.xiaomanjun.sleepdownschedule.app.ui.DetailActivityScaffold
 import com.xiaomanjun.sleepdownschedule.app.ui.detailContentTopPadding
 import com.xiaomanjun.sleepdownschedule.app.ui.settingsPageBackground
 import com.xiaomanjun.sleepdownschedule.app.ui.DockScrollPadding
-import com.xiaomanjun.sleepdownschedule.glass.GlassBackdropDomain
-import com.xiaomanjun.sleepdownschedule.glass.glassBackdropProducer
-import com.xiaomanjun.sleepdownschedule.glass.rememberGlassLayerBackdrop
 import com.xiaomanjun.sleepdownschedule.glass.ui.appUsesDarkTheme
 import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.*
 import com.xiaomanjun.sleepdownschedule.domain.schedule.*
@@ -222,152 +217,155 @@ internal fun ScheduleAdjustmentsScreen(
     // page keeps the platform predictive-back animation.
     BackHandler(enabled = reviews != null || changed, onBack = ::requestBack)
     val pageColor = settingsPageBackground(state.config)
-    val pageBackdrop = rememberGlassLayerBackdrop(GlassBackdropDomain.Content, "schedule-adjustments-body") {
-        drawRect(pageColor)
-        drawContent()
-    }
     DetailActivityScaffold(
         title = "调休课表",
         config = state.config,
         onBack = ::requestBack
     ) { backdrop ->
         Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().glassBackdropProducer(pageBackdrop).verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = detailContentTopPadding() + 12.dp,
-                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockScrollPadding),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            GlassPreferenceSection("自动获取") {
-                SettingsGroup(backdrop, state.config, Modifier.fillMaxWidth()) {
-                    SettingsTextFieldRow("年份", year, { year = it.filter(Char::isDigit).take(4) }, KeyboardType.Number)
-                    SettingsDivider()
-                    SettingsNavigationRow(
-                        title = if (loading) "正在获取…" else "获取节假日与调休",
-                        subtitle = "自动匹配补课日期，仅生成预览",
-                        onClick = {
-                            if (!loading) scope.launch {
-                                loading = true; error = null; alreadyAddedNotice = null; reviews = null
-                                runCatching { HolidayApi.fetch(year.toIntOrNull() ?: error("请输入年份")) }
-                                    .onSuccess { fetched ->
-                                        val plans = planHolidays(fetched).mapNotNull { plan ->
-                                            val rests = plan.restDates.filter(::inTerm)
-                                            val makeups = plan.makeups.filter { inTerm(it.date) }
-                                            if (rests.isEmpty() && makeups.isEmpty()) null
-                                            else plan.copy(restDates = rests, makeups = makeups)
-                                        }
-                                        val alreadyAdded = plans.filter { it.isAlreadyAdded(entries) }
-                                        alreadyAddedNotice = alreadyAdded.takeIf { it.isNotEmpty() }
-                                            ?.joinToString(separator = "、", postfix = "：已添加过") { it.name }
-                                        if (plans.isEmpty()) error = "该年份没有学期内的节假日"
-                                        else reviews = plans.filterNot { it in alreadyAdded }.map { plan ->
-                                            HolidayReview(plan, restSelected = true, makeups = plan.makeups.map { makeup ->
-                                                val savedSource = entries.firstOrNull { it.date == makeup.date.toString() }
-                                                    ?.sourceDate?.let(LocalDate::parse)
-                                                val suggested = savedSource ?: makeup.suggestedSource
-                                                val matched = suggested != null &&
-                                                    adjustedTeachingWeekForDate(state.config, suggested) != null
-                                                MakeupReview(makeup.date, if (matched) suggested.toString() else "", matched)
-                                            })
-                                        }.takeIf { it.isNotEmpty() }
-                                    }.onFailure {
-                                        if (it is CancellationException) throw it
-                                        error = when (it) {
-                                            is IOException -> "连接节假日服务失败，请检查网络后重试"
-                                            is SerializationException -> "节假日数据格式异常，请稍后重试"
-                                            else -> it.message ?: "获取失败，请稍后重试"
-                                        }
-                                    }
-                                loading = false
-                            }
-                        })
-                }
-                alreadyAddedNotice?.let {
-                    GlassPreferenceCategory(it, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
-                }
-            }
-            val pending = reviews
-            if (pending != null) {
-                val picked = pending.sumOf { review ->
-                    (if (review.restSelected) review.plan.restDates.size else 0) + review.makeups.count { it.selected }
-                }
-                GlassPreferenceSection("待确认 · $picked 天") {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        pending.forEachIndexed { planIndex, review ->
-                            SettingsGroup(backdrop, state.config, Modifier.fillMaxWidth()) {
-                                val rests = review.plan.restDates
-                                if (rests.isNotEmpty()) {
-                                    SettingsToggleRow(
-                                        title = review.plan.name,
-                                        subtitle = "${shortDate(rests.first())} – ${shortDate(rests.last())} · 停课 ${rests.size} 天",
-                                        checked = review.restSelected, backdrop = backdrop,
-                                        onCheckedChange = { checked -> updateReview(planIndex) { it.copy(restSelected = checked) } }
-                                    )
-                                }
-                                review.makeups.forEachIndexed { makeupIndex, makeup ->
-                                    if (rests.isNotEmpty() || makeupIndex > 0) SettingsDivider()
-                                    SettingsToggleRow(
-                                        title = "补课 · ${shortDate(makeup.date)} ${weekdayText(makeup.date)}",
-                                        subtitle = if (makeup.source.isBlank()) "请选择原课程日期"
-                                            else "补 ${makeup.source} ${parseScheduleDate(makeup.source)?.let(::weekdayText).orEmpty()} 的课",
-                                        checked = makeup.selected, backdrop = backdrop,
-                                        onCheckedChange = { checked -> updateMakeup(planIndex, makeupIndex) { it.copy(selected = checked) } }
-                                    )
-                                    if (makeup.selected) {
-                                        SettingsDivider()
-                                        SettingsDatePickerRow("原课程日期", makeup.source,
-                                            { next -> updateMakeup(planIndex, makeupIndex) {
-                                                it.copy(source = parseScheduleDate(next)?.toString().orEmpty())
-                                            } },
-                                            backdrop, state.config)
-                                        Text(preview(makeup.source), Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    GlassPreferenceCategory("自动匹配仅供参考，请按学校安排核对。采用后会替换所选日期的已有安排，其他日期保留。",
-                        modifier = Modifier.padding(start = 4.dp, top = 8.dp))
-                    DialogLiquidButton(backdrop, "采用所选日期", ::applySelected,
-                        role = DialogButtonRole.Confirm, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
-                }
-            }
-            GlassPreferenceSection(
-                if (entries.isEmpty()) "调休安排" else "调休安排 · ${entries.size} 天"
+            SleepDownSecondaryPageList(
+                contentTopPadding = detailContentTopPadding() + 12.dp,
+                contentBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockScrollPadding,
+                modifier = Modifier.fillMaxSize()
             ) {
-                SettingsGroup(backdrop, state.config, Modifier.fillMaxWidth()) {
-                    SettingsNavigationRow(
-                        title = "新增调休日",
-                        subtitle = "选择停课或补课的日期与原课程日期",
-                        onClick = ::beginNewAdjustment
-                    )
-                    entries.forEach { entry ->
-                        SettingsDivider()
-                        key(entry.date) {
-                            SettingsSwipeDeleteRow(rowKey = entry.date, onRequestDelete = { deleting = entry }, softAppearance = true) {
-                                AdjustmentRow(entry, preview = ::preview, onClick = { beginEdit(entry) })
-                            }
+                error?.let { item(key = "error") { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
+                item(key = "fetch") {
+                    GlassPreferenceSection("自动获取") {
+                        SettingsGroup(backdrop, state.config, Modifier.fillMaxWidth()) {
+                            SettingsTextFieldRow("年份", year, { year = it.filter(Char::isDigit).take(4) }, KeyboardType.Number)
+                            SettingsDivider()
+                            SettingsNavigationRow(
+                                title = if (loading) "正在获取…" else "获取节假日与调休",
+                                subtitle = "自动匹配补课日期，仅生成预览",
+                                onClick = {
+                                    if (!loading) scope.launch {
+                                        loading = true; error = null; alreadyAddedNotice = null; reviews = null
+                                        runCatching { HolidayApi.fetch(year.toIntOrNull() ?: error("请输入年份")) }
+                                            .onSuccess { fetched ->
+                                                val plans = planHolidays(fetched).mapNotNull { plan ->
+                                                    val rests = plan.restDates.filter(::inTerm)
+                                                    val makeups = plan.makeups.filter { inTerm(it.date) }
+                                                    if (rests.isEmpty() && makeups.isEmpty()) null
+                                                    else plan.copy(restDates = rests, makeups = makeups)
+                                                }
+                                                val alreadyAdded = plans.filter { it.isAlreadyAdded(entries) }
+                                                alreadyAddedNotice = alreadyAdded.takeIf { it.isNotEmpty() }
+                                                    ?.joinToString(separator = "、", postfix = "：已添加过") { it.name }
+                                                if (plans.isEmpty()) error = "该年份没有学期内的节假日"
+                                                else reviews = plans.filterNot { it in alreadyAdded }.map { plan ->
+                                                    HolidayReview(plan, restSelected = true, makeups = plan.makeups.map { makeup ->
+                                                        val savedSource = entries.firstOrNull { it.date == makeup.date.toString() }
+                                                            ?.sourceDate?.let(LocalDate::parse)
+                                                        val suggested = savedSource ?: makeup.suggestedSource
+                                                        val matched = suggested != null &&
+                                                            adjustedTeachingWeekForDate(state.config, suggested) != null
+                                                        MakeupReview(makeup.date, if (matched) suggested.toString() else "", matched)
+                                                    })
+                                                }.takeIf { it.isNotEmpty() }
+                                            }.onFailure {
+                                                if (it is CancellationException) throw it
+                                                error = when (it) {
+                                                    is IOException -> "连接节假日服务失败，请检查网络后重试"
+                                                    is SerializationException -> "节假日数据格式异常，请稍后重试"
+                                                    else -> it.message ?: "获取失败，请稍后重试"
+                                                }
+                                            }
+                                        loading = false
+                                    }
+                                })
+                        }
+                        alreadyAddedNotice?.let {
+                            GlassPreferenceCategory(it, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
                         }
                     }
                 }
-                GlassPreferenceCategory("点按修改，左滑删除。修改原课程，也会同步更新对应的补课。", modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+                val pending = reviews
+                if (pending != null) {
+                    item(key = "review") {
+                        val picked = pending.sumOf { review ->
+                            (if (review.restSelected) review.plan.restDates.size else 0) + review.makeups.count { it.selected }
+                        }
+                        GlassPreferenceSection("待确认 · $picked 天") {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                pending.forEachIndexed { planIndex, review ->
+                                    SettingsGroup(backdrop, state.config, Modifier.fillMaxWidth()) {
+                                        val rests = review.plan.restDates
+                                        if (rests.isNotEmpty()) {
+                                            SettingsToggleRow(
+                                                title = review.plan.name,
+                                                subtitle = "${shortDate(rests.first())} – ${shortDate(rests.last())} · 停课 ${rests.size} 天",
+                                                checked = review.restSelected, backdrop = backdrop,
+                                                onCheckedChange = { checked -> updateReview(planIndex) { it.copy(restSelected = checked) } }
+                                            )
+                                        }
+                                        review.makeups.forEachIndexed { makeupIndex, makeup ->
+                                            if (rests.isNotEmpty() || makeupIndex > 0) SettingsDivider()
+                                            SettingsToggleRow(
+                                                title = "补课 · ${shortDate(makeup.date)} ${weekdayText(makeup.date)}",
+                                                subtitle = if (makeup.source.isBlank()) "请选择原课程日期"
+                                                    else "补 ${makeup.source} ${parseScheduleDate(makeup.source)?.let(::weekdayText).orEmpty()} 的课",
+                                                checked = makeup.selected, backdrop = backdrop,
+                                                onCheckedChange = { checked -> updateMakeup(planIndex, makeupIndex) { it.copy(selected = checked) } }
+                                            )
+                                            if (makeup.selected) {
+                                                SettingsDivider()
+                                                SettingsDatePickerRow("原课程日期", makeup.source,
+                                                    { next -> updateMakeup(planIndex, makeupIndex) {
+                                                        it.copy(source = parseScheduleDate(next)?.toString().orEmpty())
+                                                    } },
+                                                    backdrop, state.config)
+                                                Text(preview(makeup.source), Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            GlassPreferenceCategory("自动匹配仅供参考，请按学校安排核对。采用后会替换所选日期的已有安排，其他日期保留。",
+                                modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+                            SleepDownCapsuleButton("采用所选日期", onClick = ::applySelected,
+                                modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+                        }
+                    }
+                }
+                item(key = "adjustments") {
+                    GlassPreferenceSection(
+                        if (entries.isEmpty()) "调休安排" else "调休安排 · ${entries.size} 天"
+                    ) {
+                        SettingsGroup(backdrop, state.config, Modifier.fillMaxWidth()) {
+                            SettingsNavigationRow(
+                                title = "新增调休日",
+                                subtitle = "选择停课或补课的日期与原课程日期",
+                                onClick = ::beginNewAdjustment
+                            )
+                            entries.forEach { entry ->
+                                SettingsDivider()
+                                key(entry.date) {
+                                    SettingsSwipeDeleteRow(rowKey = entry.date, onRequestDelete = { deleting = entry }, softAppearance = true) {
+                                        AdjustmentRow(entry, preview = ::preview, onClick = { beginEdit(entry) })
+                                    }
+                                }
+                            }
+                        }
+                        GlassPreferenceCategory("点按修改，左滑删除。修改原课程，也会同步更新对应的补课。", modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+                    }
+                }
             }
-        }
-        val density = LocalDensity.current
-        val imeLift = with(density) {
-            (WindowInsets.ime.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0).toDp()
-        }
-        val darkPage = appUsesDarkTheme(state.config)
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(168.dp + imeLift)
-            .background(Brush.verticalGradient(listOf(
-                pageColor.copy(alpha = 0f),
-                pageColor.copy(alpha = if (darkPage) 0.42f else 0.36f),
-                pageColor.copy(alpha = if (darkPage) 0.76f else 0.70f),
-                pageColor.copy(alpha = if (darkPage) 0.94f else 0.92f)
-            )))
-        )
-        SettingsActionButton("保存调休安排", pageBackdrop, onClick = { onConfirm(entries) }, glowing = true,
-            modifier = Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 18.dp).fillMaxWidth())
+            val density = LocalDensity.current
+            val imeLift = with(density) {
+                (WindowInsets.ime.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0).toDp()
+            }
+            val darkPage = appUsesDarkTheme(state.config)
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(168.dp + imeLift)
+                .background(Brush.verticalGradient(listOf(
+                    pageColor.copy(alpha = 0f),
+                    pageColor.copy(alpha = if (darkPage) 0.42f else 0.36f),
+                    pageColor.copy(alpha = if (darkPage) 0.76f else 0.70f),
+                    pageColor.copy(alpha = if (darkPage) 0.94f else 0.92f)
+                )))
+            )
+            SleepDownCapsuleButton("保存调休安排", onClick = { onConfirm(entries) },
+                modifier = Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 18.dp).fillMaxWidth())
         }
         if (showExitConfirm) LiquidAlertDialog(
             title = "保存调休安排？", message = "完成后返回课表详细设置，与其他修改一起保存。",

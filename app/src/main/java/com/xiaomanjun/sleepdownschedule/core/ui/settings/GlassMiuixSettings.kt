@@ -3,6 +3,8 @@ package com.xiaomanjun.sleepdownschedule.core.ui.settings
 import com.xiaomanjun.sleepdownschedule.app.ui.*
 import com.xiaomanjun.sleepdownschedule.core.ui.interaction.*
 import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownDesignTokens
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.LocalSleepDownMotionEnabled
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownMotion
 import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.LocalCenteredDialogSceneBackdrop
 import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.LocalCenteredDialogRenderInRootScaffold
 import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.centeredDialogSceneProducer
@@ -35,7 +37,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.NonCancellable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -166,7 +170,8 @@ fun GlassMiuixRootSettingsScaffold(
                 SettingsGradientTopBar(
                     config = pageConfig,
                     backdrop = contentBackdrop,
-                    enabled = true
+                    enabled = true,
+                    scrollBehavior = scrollBehavior
                 ) {
                     TopAppBar(
                         title = title,
@@ -201,6 +206,7 @@ internal fun GlassMiuixTabletDetailPaneScaffold(
     config: ScheduleConfigEntity,
     modifier: Modifier = Modifier,
     topBarVisible: Boolean = true,
+    isolateContentFromBackdrop: Boolean = false,
     showBackButton: Boolean = false,
     useMiuixCollapsedTitleStyle: Boolean = false,
     onBack: () -> Unit = {},
@@ -222,6 +228,7 @@ internal fun GlassMiuixTabletDetailPaneScaffold(
         drawContent()
     }
     val dialogSceneBackdrop = rememberCenteredDialogSceneBackdrop("settings-tablet-dialog-scene")
+    val scrollBehavior = rememberSettingsScrollBehavior()
     GlassMiuixSettingsTheme(pageConfig) {
         CompositionLocalProvider(
             LocalCenteredDialogSceneBackdrop provides dialogSceneBackdrop,
@@ -249,36 +256,33 @@ internal fun GlassMiuixTabletDetailPaneScaffold(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
                     if (topBarVisible) {
-                        SettingsGradientTopBar(
+                        SettingsDetailChrome(
+                            title = title,
                             config = pageConfig,
                             backdrop = contentBackdrop,
-                            enabled = true
-                        ) {
-                            DetailTopBar(
-                                title = title,
-                                config = pageConfig,
-                                backdrop = contentBackdrop,
-                                onBack = onBack,
-                                centerTitle = true,
-                                useMiuixCollapsedTitleStyle = useMiuixCollapsedTitleStyle,
-                                showBackButton = showBackButton,
-                                backButtonStartPadding = horizontalContentInset + 16.dp,
-                                actions = { topBarActions(contentBackdrop) }
-                            )
-                        }
+                            scrollBehavior = scrollBehavior,
+                            onBack = onBack,
+                            showBackButton = showBackButton,
+                            useMiuixCollapsedTitleStyle = useMiuixCollapsedTitleStyle,
+                            backButtonStartPadding = horizontalContentInset + 16.dp,
+                            actions = { topBarActions(contentBackdrop) }
+                        )
                     }
                 }
             ) { innerPadding ->
                 CompositionLocalProvider(
                     LocalGlassSettingsContentTopPadding provides innerPadding.calculateTopPadding()
                 ) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = horizontalContentInset)
-                            .glassBackdropProducer(contentBackdrop)
-                    ) {
-                        content(backgroundBackdrop)
+                    val paneModifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(scrollBehavior.nestedScrollConnection)
+                        .padding(horizontal = horizontalContentInset)
+                    if (isolateContentFromBackdrop) {
+                        Box(paneModifier) { content(null) }
+                    } else {
+                        Box(paneModifier.glassBackdropProducer(contentBackdrop)) {
+                            content(backgroundBackdrop)
+                        }
                     }
                 }
             }
@@ -334,18 +338,6 @@ internal fun GlassMiuixDetailActivityScaffold(
     val compactTopBarHeight = stableStatusBarTop +
         SleepDownDesignTokens.SecondaryPage.CompactTopBarHeight
     val editorProgress = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val returnProgress = remember { androidx.compose.animation.core.Animatable(0f) }
-    val predictive = cn.scvtc.campus.LocalAppExperience.current.predictiveBack
-    androidx.activity.compose.PredictiveBackHandler(enabled = predictive && editorProgress.floatValue == 0f) { events ->
-        try {
-            events.collect { returnProgress.snapTo(it.progress) }
-            onBack()
-        } finally {
-            withContext(NonCancellable) {
-                returnProgress.animateTo(0f, androidx.compose.animation.core.tween(160))
-            }
-        }
-    }
     val editorUnderlayBlur = remember(density) { platformMotionBlurRenderEffect(with(density) { 10.dp.toPx() }) }
     val dialogSceneBackdrop = rememberCenteredDialogSceneBackdrop("settings-detail-dialog-scene")
     // Reuse a host supplied by the activity transition/home overlay when present. This keeps a
@@ -366,11 +358,6 @@ internal fun GlassMiuixDetailActivityScaffold(
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    translationX = size.width * .12f * returnProgress.value
-                    scaleX = 1f - .05f * returnProgress.value
-                    scaleY = scaleX
-                }
                 .background(settingsPageBackground(pageConfig))
         ) {
             Box(
@@ -409,23 +396,26 @@ internal fun GlassMiuixDetailActivityScaffold(
                             }
                     ) {
                         if (topBarVisible) {
-                            SettingsGradientTopBar(
-                                config = pageConfig,
-                                backdrop = topBarBackdrop,
-                                enabled = showTopGradientBlur
-                            ) {
-                                if (compactTopBar) {
-                                    DetailTopBar(
-                                        title = title,
-                                        config = pageConfig,
-                                        backdrop = topBarBackdrop,
-                                        onBack = onBack,
-                                        centerTitle = centerCompactTitle,
-                                        useMiuixCollapsedTitleStyle = compactTitleMatchesSettings,
-                                        statusTopOverride = stableStatusBarTop.takeIf { preserveStatusBarSpace },
-                                        actions = { topBarActions(topBarBackdrop) }
-                                    )
-                                } else {
+                            if (compactTopBar) {
+                                SettingsDetailChrome(
+                                    title = title,
+                                    config = pageConfig,
+                                    backdrop = topBarBackdrop,
+                                    scrollBehavior = scrollBehavior,
+                                    onBack = onBack,
+                                    enableBlur = showTopGradientBlur,
+                                    centerTitle = centerCompactTitle,
+                                    useMiuixCollapsedTitleStyle = compactTitleMatchesSettings,
+                                    statusTopOverride = stableStatusBarTop.takeIf { preserveStatusBarSpace },
+                                    actions = { topBarActions(topBarBackdrop) }
+                                )
+                            } else {
+                                SettingsGradientTopBar(
+                                    config = pageConfig,
+                                    backdrop = topBarBackdrop,
+                                    enabled = showTopGradientBlur,
+                                    scrollBehavior = scrollBehavior
+                                ) {
                                     TopAppBar(
                                         title = title,
                                         largeTitle = title,
@@ -490,14 +480,47 @@ internal fun GlassMiuixDetailActivityScaffold(
 }
 
 @Composable
+private fun SettingsDetailChrome(
+    title: String,
+    config: ScheduleConfigEntity,
+    backdrop: Backdrop?,
+    scrollBehavior: ScrollBehavior,
+    onBack: () -> Unit,
+    enableBlur: Boolean = true,
+    centerTitle: Boolean = true,
+    showBackButton: Boolean = true,
+    useMiuixCollapsedTitleStyle: Boolean = false,
+    backButtonStartPadding: Dp = SleepDownDesignTokens.SecondaryPage.HorizontalPadding,
+    statusTopOverride: Dp? = null,
+    actions: @Composable () -> Unit
+) {
+    SettingsGradientTopBar(config, backdrop, enableBlur, scrollBehavior) {
+        DetailTopBar(
+            title = title,
+            config = config,
+            backdrop = backdrop,
+            onBack = onBack,
+            centerTitle = centerTitle,
+            showBackButton = showBackButton,
+            useMiuixCollapsedTitleStyle = useMiuixCollapsedTitleStyle,
+            backButtonStartPadding = backButtonStartPadding,
+            statusTopOverride = statusTopOverride,
+            actions = actions
+        )
+    }
+}
+
+@Composable
 private fun SettingsGradientTopBar(
     config: ScheduleConfigEntity,
     backdrop: Backdrop?,
     enabled: Boolean,
+    scrollBehavior: ScrollBehavior,
     content: @Composable () -> Unit
 ) {
     val tintColor = if (glassUsesLightStyle(config)) Color.White else Color(0xFF111111)
     val webTransition = LocalLegacyProgressiveBlur.current
+    val pageColor = settingsPageBackground(config)
     val blurModifier = if (enabled) {
         Modifier.progressiveBackdropBlur(
             backdrop = backdrop,
@@ -537,6 +560,24 @@ private fun SettingsGradientTopBar(
                         layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
                     }
                     .then(blurModifier)
+            )
+        }
+        if (enabled) {
+            Box(
+                Modifier.matchParentSize().drawWithCache {
+                    // 仅保留轻薄渐隐面纱，让底层 12dp progressiveBackdropBlur 透出通透折射层次。
+                    val scrim = Brush.verticalGradient(
+                        0f to pageColor.copy(alpha = 0.28f),
+                        0.70f to pageColor.copy(alpha = 0.16f),
+                        0.92f to pageColor.copy(alpha = 0.04f),
+                        1f to pageColor.copy(alpha = 0f)
+                    )
+                    val fadeDistance = 32.dp.toPx()
+                    onDrawBehind {
+                        val opacity = (-scrollBehavior.state.contentOffset / fadeDistance).coerceIn(0f, 1f)
+                        if (opacity > 0f) drawRect(scrim, alpha = opacity)
+                    }
+                }
             )
         }
         content()

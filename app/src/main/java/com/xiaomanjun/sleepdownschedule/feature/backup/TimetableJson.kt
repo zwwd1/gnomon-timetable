@@ -19,9 +19,19 @@ object TimetableJsonCodec {
         validate(document)
         return json.encodeToString(document)
     }
+    fun decodeUtf8(bytes: ByteArray): String = try {
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(bytes))
+            .toString()
+    } catch (_: java.nio.charset.CharacterCodingException) {
+        throw IllegalArgumentException("文件不是有效的 UTF-8 文本，无法按 JSON 课表读取")
+    }
     fun decode(text: String): DecodedBackupArchive {
-        require(text.toByteArray().size <= 12 * 1024 * 1024) { "JSON 文件超过 12 MB" }
-        return validate(json.decodeFromString<TimetableJsonDocument>(text))
+        val normalized = text.removePrefix("\uFEFF")
+        require(normalized.toByteArray().size <= 12 * 1024 * 1024) { "JSON 文件超过 12 MB" }
+        return validate(json.decodeFromString<TimetableJsonDocument>(normalized))
     }
     private fun validate(document: TimetableJsonDocument): DecodedBackupArchive {
         require(document.format == "Gnomon Timetable" && document.version == 1) { "不支持的课表 JSON 格式或版本" }

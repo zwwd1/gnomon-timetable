@@ -75,8 +75,16 @@ class ScheduleViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ensureDefaults()
-            refreshCoordinator.refreshNow()
+            try {
+                if (app is com.xiaomanjun.sleepdownschedule.CourseScheduleApp) app.prepareScheduleStorage()
+                else repository.ensureDefaults()
+                refreshCoordinator.refreshNow()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("ScheduleViewModel", "Could not prepare schedule storage", error)
+                snackbar.value = "课表暂时无法打开，请返回首页重试"
+            }
         }
         viewModelScope.launch {
             for (ignored in personalizationSaveSignal) {

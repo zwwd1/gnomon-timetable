@@ -788,10 +788,11 @@ internal fun courseCardGlassEffectFrame(
         tokens.lensAmount * quality * (if (hasWallpaper) 1f else 1.35f) *
             lensShapeFactor
     },
-    // Match Nexio's blur -> lens base; SleepDown tint, outline light and shadows follow it.
-    useVibrancy = false,
-    depthEffect = false,
-    chromaticAberration = tokens.chromaticAberration,
+    // Enable vibrancy + optical lens depth over wallpapers so refracted photography stays vivid
+    // instead of turning dull grey-white; keep both aligned with sharedCourseFrame.useVibrancy.
+    useVibrancy = hasWallpaper && quality >= 0.5f,
+    depthEffect = hasWallpaper && quality >= 0.72f,
+    chromaticAberration = hasWallpaper && quality >= 0.90f,
     highlight = GlassHighlightFrame(
         style = GlassHighlightStyle.Default,
         alpha = if (hasWallpaper) {
@@ -808,25 +809,56 @@ internal fun courseCardGlassEffectFrame(
     )
 }
 
+internal fun bottomLitGlassStopWeight(
+    fraction: Float,
+    expanded: Boolean = false,
+    hasWallpaper: Boolean = false
+): Float {
+    val f = fraction.coerceIn(0f, 1f)
+    val stops = if (hasWallpaper) {
+        if (expanded) listOf(0f to 0.14f, 0.50f to 0.16f, 0.78f to 0.23f, 0.92f to 0.29f, 1f to 0.35f)
+        else listOf(0f to 0.12f, 0.62f to 0.15f, 0.84f to 0.22f, 0.94f to 0.28f, 1f to 0.34f)
+    } else {
+        if (expanded) listOf(0f to 0.20f, 0.48f to 0.20f, 0.68f to 0.48f, 0.82f to 0.84f, 0.92f to 0.88f, 1f to 1f)
+        else listOf(0f to 0.20f, 0.62f to 0.20f, 0.82f to 0.48f, 0.90f to 0.84f, 0.96f to 0.88f, 1f to 1f)
+    }
+    val end = stops.indexOfFirst { it.first >= f }.coerceAtLeast(1)
+    val (a, av) = stops[end - 1]
+    val (b, bv) = stops[end]
+    return av + (bv - av) * ((f - a) / (b - a))
+}
+
 private fun DrawScope.drawBottomLitGlassTint(
     color: Color,
     topTintFloor: Float = 0.20f,
-    expanded: Boolean = false
+    expanded: Boolean = false,
+    hasWallpaper: Boolean = false
 ) {
-    val top = topTintFloor.coerceIn(0f, 0.72f)
-    val firstLiftY = if (expanded) 0.68f else 0.82f
-    val brightBandY = if (expanded) 0.82f else 0.90f
-    val rimY = if (expanded) 0.92f else 0.96f
+    val top = if (hasWallpaper) minOf(topTintFloor.coerceIn(0f, 0.30f), 0.14f) else topTintFloor.coerceIn(0f, 0.72f)
+    val colorStops = if (hasWallpaper) {
+        arrayOf(
+            0f to color.copy(alpha = color.alpha * top),
+            (if (expanded) 0.50f else 0.62f) to color.copy(alpha = color.alpha * maxOf(top, 0.15f)),
+            (if (expanded) 0.78f else 0.84f) to color.copy(alpha = color.alpha * maxOf(top, 0.23f)),
+            (if (expanded) 0.92f else 0.94f) to color.copy(alpha = color.alpha * maxOf(top, 0.29f)),
+            1f to color.copy(alpha = color.alpha * 0.35f)
+        )
+    } else {
+        val firstLiftY = if (expanded) 0.68f else 0.82f
+        val brightBandY = if (expanded) 0.82f else 0.90f
+        val rimY = if (expanded) 0.92f else 0.96f
+        arrayOf(
+            0f to color.copy(alpha = color.alpha * top),
+            (if (expanded) 0.48f else 0.62f) to color.copy(alpha = color.alpha * top),
+            firstLiftY to color.copy(alpha = color.alpha * maxOf(top, 0.48f)),
+            brightBandY to color.copy(alpha = color.alpha * maxOf(top, 0.84f)),
+            rimY to color.copy(alpha = color.alpha * maxOf(top, 0.88f)),
+            1f to color
+        )
+    }
     drawRect(
         brush = Brush.verticalGradient(
-            colorStops = arrayOf(
-                0f to color.copy(alpha = color.alpha * top),
-                (if (expanded) 0.48f else 0.62f) to color.copy(alpha = color.alpha * top),
-                firstLiftY to color.copy(alpha = color.alpha * maxOf(top, 0.48f)),
-                brightBandY to color.copy(alpha = color.alpha * maxOf(top, 0.84f)),
-                rimY to color.copy(alpha = color.alpha * maxOf(top, 0.88f)),
-                1f to color
-            ),
+            colorStops = colorStops,
             endY = size.height
         )
     )
@@ -839,13 +871,14 @@ internal fun Modifier.verticalGlassAccent(
     intensity: Float = 1f,
     expanded: Boolean = false,
     morphAllocation: com.xiaomanjun.sleepdownschedule.glass.GlassMorphAllocation? = null,
-    surroundingEdgeGlow: Boolean = false
+    surroundingEdgeGlow: Boolean = false,
+    hasWallpaper: Boolean = false
 ): Modifier {
     val bounds = morphAllocation?.localBounds()
     val clipShape = morphAllocation?.let { it.envelope.insetShapeFor(it.geometry()) } ?: shape
     val lightWallpaper = surroundingEdgeGlow && lightGlass
     val edgeColor = accentColor
-    val whiteStrength = if (lightWallpaper) 0.45f else 1f
+    val whiteStrength = if (hasWallpaper) 0.72f else if (lightWallpaper) 0.45f else 1f
     return this
             // The stationary course accent must follow the same draw-time outline as its
             // sampled material. A retained clip layer can keep the last tail translation.
@@ -854,9 +887,13 @@ internal fun Modifier.verticalGlassAccent(
                 // Sliding changes the sampled wallpaper, not these local gradients. Retain
                 // their brushes/shaders until geometry or personalization actually changes.
                 val brushes = verticalGlassAccentBrushes(
-                    bounds?.height ?: size.height, edgeColor, lightGlass, intensity, expanded, lightWallpaper
+                    bounds?.height ?: size.height, edgeColor, lightGlass, intensity, expanded, lightWallpaper, hasWallpaper
                 )
-                val edgeStrength = sqrt(intensity.coerceIn(0f, 1f)) * if (lightWallpaper) 1.35f else 1f
+                val edgeStrength = sqrt(intensity.coerceIn(0f, 1f)) * when {
+                    hasWallpaper -> 0.34f
+                    lightWallpaper -> 1.35f
+                    else -> 1f
+                }
                 val edgeMesh = if (surroundingEdgeGlow) courseEdgeGlowMesh(
                     bounds ?: Rect(Offset.Zero, size), 20.dp.toPx(), edgeColor, edgeStrength
                 ) else null
@@ -912,7 +949,8 @@ internal fun VerticalGlassAccentOverlay(
     expanded: Boolean = false,
     modifier: Modifier = Modifier,
     morphAllocation: com.xiaomanjun.sleepdownschedule.glass.GlassMorphAllocation? = null,
-    surroundingEdgeGlow: Boolean = false
+    surroundingEdgeGlow: Boolean = false,
+    hasWallpaper: Boolean = false
 ) {
     Box(
         modifier.verticalGlassAccent(
@@ -922,7 +960,8 @@ internal fun VerticalGlassAccentOverlay(
             intensity = intensity,
             expanded = expanded,
             morphAllocation = morphAllocation,
-            surroundingEdgeGlow = surroundingEdgeGlow
+            surroundingEdgeGlow = surroundingEdgeGlow,
+            hasWallpaper = hasWallpaper
         )
     )
 }
@@ -933,18 +972,27 @@ private fun verticalGlassAccentBrushes(
     lightGlass: Boolean,
     intensity: Float,
     expanded: Boolean,
-    lightWallpaper: Boolean
+    lightWallpaper: Boolean,
+    hasWallpaper: Boolean = false
 ): List<Brush> {
     // Perceptual response keeps the middle of the slider useful without allowing the
     // sampled wallpaper brightness to dictate the light-source strength.
     val lightStrength = sqrt(intensity.coerceIn(0f, 1f))
-    val colorStrength = lightStrength * if (lightWallpaper) 1.25f else 1f
-    val whiteStrength = lightStrength * if (lightWallpaper) 0.45f else 1f
-    val colorStartY = if (expanded) 0.66f else 0.86f
-    val colorLiftY = if (expanded) 0.80f else 0.92f
-    val colorRimY = if (expanded) 0.92f else 0.97f
-    val whiteStartY = if (expanded) 0.72f else 0.89f
-    val whiteLiftY = if (expanded) 0.88f else 0.96f
+    val colorStrength = lightStrength * when {
+        hasWallpaper -> 0.24f
+        lightWallpaper -> 1.25f
+        else -> 1f
+    }
+    val whiteStrength = lightStrength * when {
+        hasWallpaper -> 0.22f
+        lightWallpaper -> 0.45f
+        else -> 1f
+    }
+    val colorStartY = if (hasWallpaper) 0.90f else if (expanded) 0.66f else 0.86f
+    val colorLiftY = if (hasWallpaper) 0.95f else if (expanded) 0.80f else 0.92f
+    val colorRimY = if (hasWallpaper) 0.98f else if (expanded) 0.92f else 0.97f
+    val whiteStartY = if (hasWallpaper) 0.92f else if (expanded) 0.72f else 0.89f
+    val whiteLiftY = if (hasWallpaper) 0.97f else if (expanded) 0.88f else 0.96f
     return listOf(
         Brush.verticalGradient(
             colorStops = arrayOf(
@@ -1130,7 +1178,7 @@ fun CourseGlassCard(
             (if (useGlass) liquidEffectFrame.blur ?: 0.dp else simpleBlurValue.dp).toPx()
         },
         outline = useGlass && outlineLightEnabled, expanded = expandedOutlineLight,
-        ready = textCardReady, cardBounds = textCardBounds
+        ready = textCardReady, hasWallpaper = hasWallpaper, cardBounds = textCardBounds
     )
     val simpleMaterial = GlassMaterialSpec.simpleBlur(simpleBlurValue.dp)
     val simpleDescriptor = rememberGlassSurfaceDescriptor(
@@ -1165,8 +1213,11 @@ fun CourseGlassCard(
     } else liquidEffectFrame.copy(highlight = null)
     val presetHighlight = Modifier.presetCourseCardHighlight(
         shape = shape,
-        alpha = (liquidEffectFrame.highlight?.alpha ?: 0f) *
-            if (outlineLightEnabled && lightGlass) 0.55f else 1f,
+        alpha = (liquidEffectFrame.highlight?.alpha ?: 0f) * when {
+            hasWallpaper -> 1.55f
+            outlineLightEnabled && lightGlass -> 0.55f
+            else -> 1f
+        },
         enabled = { viewportMaterialVisible },
         bounds = { morphAllocation?.localBounds() }
     )
@@ -1179,9 +1230,9 @@ fun CourseGlassCard(
         val tintStrength = liveAlpha
         val tintAlpha = courseGlassTintAlpha(tintStrength, quality, hasWallpaper) *
             brightnessAttenuation
-        val tint = baseColor.copy(alpha = tintAlpha)
+        val tint = baseColor.copy(alpha = if (hasWallpaper) (tintAlpha * 0.56f).coerceIn(0f, 0.52f) else tintAlpha)
         if (outlineLightEnabled) {
-            drawBottomLitGlassTint(tint, expanded = expandedOutlineLight)
+            drawBottomLitGlassTint(tint, expanded = expandedOutlineLight, hasWallpaper = hasWallpaper)
         } else {
             drawRect(tint)
         }
@@ -1364,6 +1415,7 @@ fun CourseGlassCard(
                         ),
                     expanded = expandedOutlineLight,
                     surroundingEdgeGlow = true,
+                    hasWallpaper = hasWallpaper,
                     morphAllocation = morphAllocation,
                     modifier = Modifier.matchParentSize()
                 )

@@ -169,10 +169,13 @@ internal object ScvtcNativeBridge {
         val app = context.applicationContext as CourseScheduleApp
         val memory = OfficialLoginMemory(app)
         val old = AutoRefreshScheduleStore.load(app)
-        CampusSyncStatus.begin(app,expectedAccount,previousSuccess=old?.lastRefreshAt?:0)
+        val syncStatus = CampusSyncStatus.schedule
+        val syncPreferences = CampusSyncStatus.preferences(app)
+        val previousSuccess = old?.takeIf { it.schoolId == SCHOOL && it.username == expectedAccount }?.lastRefreshAt
+        syncStatus.begin(syncPreferences, expectedAccount, previousSuccess ?: 0)
         try {
             ScvtcLegacyMigration.run(app)
-            CampusSyncStatus.phase(SyncStage.AUTHENTICATING,"正在认证学校账号…")
+            syncStatus.phase(SyncStage.AUTHENTICATING,"正在认证学校账号…")
             memory.restoreSession(expectedAccount)
             val api = JwxtApi(headers = { memory.apiHeaders(expectedAccount, it) })
             var recovered = false
@@ -183,7 +186,7 @@ internal object ScvtcNativeBridge {
             }
             val (student, calendar, fetched) = session.withSession(expectedAccount) { student ->
                 memory.confirmed(student.account)
-                CampusSyncStatus.phase(SyncStage.READING,"正在读取真实课表…")
+                syncStatus.phase(SyncStage.READING,"正在读取真实课表…")
                 val calendar = api.calendar()
                 Triple(student, calendar, api.schedule(student.account, calendar.first.semester, calendar.second))
             }
@@ -192,7 +195,7 @@ internal object ScvtcNativeBridge {
             require(fetched.extraction.account == account && fetched.extraction.semester == term.semester)
             ScheduleWriteGuard.validate(null, fetched.extraction)
             val db = app.database
-            CampusSyncStatus.phase(SyncStage.WRITING,"正在保存课表…")
+            syncStatus.phase(SyncStage.WRITING,"正在保存课表…")
             val scheduleId = db.withTransaction {
                 val ledger = db.scvtcStateDao()
                 val key = profileKey(account, term.semester)
@@ -234,7 +237,7 @@ internal object ScvtcNativeBridge {
                 lastRefreshAt = System.currentTimeMillis(),
                 lastResult = (if (recovered) "会话已自动恢复；" else "") + "已验证学生身份并同步 ${fetched.extraction.meetings.size} 项课程安排；本地编辑保留")
             AutoRefreshScheduleStore.save(app, updated)
-            CampusSyncStatus.success(app,updated.lastRefreshAt)
+            syncStatus.success(syncPreferences,updated.lastRefreshAt)
             AutoRefreshScheduleWorker.updateSchedule(app, updated)
             val snapshot = app.repository.activeSnapshot()
             NotificationScheduler.refreshToday(app, snapshot.courses, snapshot.config, snapshot.periods)
@@ -242,22 +245,28 @@ internal object ScvtcNativeBridge {
             AutoRefreshOutcome(true, updated.lastResult, updated)
         } catch (e: CancellationException) {
             if (e !is TimeoutCancellationException) {
-                CampusSyncStatus.phase(SyncStage.CACHE,"已停止 · 使用本机缓存")
+                syncStatus.phase(SyncStage.CACHE,"已停止 · 使用本机缓存")
                 throw e
             }
-            CampusSyncStatus.failure(app)
+            syncStatus.failure(app)
             failure(app, "登录恢复超时；已保存的课表仍可使用", retryable = true)
         } catch (e: Exception) {
-            CampusSyncStatus.failure(app,e is JwxtAuthenticationRequired)
-            val message = if (e is JwxtAuthenticationRequired) "学校需要补充认证，请打开官方登录；离线课表已保留"
+            val requiresAuthentication = e is JwxtAuthenticationRequired
+            syncStatus.failure(app, requiresAuthentication)
+            val message = if (requiresAuthentication) "学校需要补充认证，请打开官方登录；离线课表已保留"
                 else "同步未完成，离线课表已保留。请检查网络或稍后重试"
-            failure(app, message, retryable = e is java.io.IOException)
+            failure(app, message, retryable = e is java.io.IOException, requiresAuthentication = requiresAuthentication)
         }
     }
 
-    private fun failure(app: Context, message: String, retryable: Boolean = false): AutoRefreshOutcome {
+    private fun failure(
+        app: Context,
+        message: String,
+        retryable: Boolean = false,
+        requiresAuthentication: Boolean = false
+    ): AutoRefreshOutcome {
         AutoRefreshScheduleStore.update(app) { it.copy(lastResult = message) }
-        return AutoRefreshOutcome(false, message, AutoRefreshScheduleStore.load(app), retryable)
+        return AutoRefreshOutcome(false, message, AutoRefreshScheduleStore.load(app), retryable, requiresAuthentication)
     }
 
     suspend fun disconnect(context: Context) {

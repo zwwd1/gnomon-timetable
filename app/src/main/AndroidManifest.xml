@@ -7,6 +7,7 @@
         android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -93,9 +94,10 @@
         <activity-alias android:name="cn.scvtc.campus.CampusActivity" android:exported="true" android:targetActivity=".MainActivity" />
         <activity-alias
             android:name=".LauncherFollow"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_kejian"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -107,7 +109,8 @@
             android:name=".LauncherLight"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_kejian"
+            android:icon="@mipmap/ic_launcher_light"
+            android:roundIcon="@mipmap/ic_launcher_light"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -119,7 +122,8 @@
             android:name=".LauncherDark"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_kejian"
+            android:icon="@mipmap/ic_launcher_dark"
+            android:roundIcon="@mipmap/ic_launcher_dark"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -129,9 +133,10 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherKanbanFollow"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_kejian"
+            android:icon="@mipmap/ic_launcher_kanban"
+            android:roundIcon="@mipmap/ic_launcher_kanban"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -143,7 +148,8 @@
             android:name=".LauncherKanbanLight"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_kejian"
+            android:icon="@mipmap/ic_launcher_kanban_light"
+            android:roundIcon="@mipmap/ic_launcher_kanban_light"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -155,7 +161,8 @@
             android:name=".LauncherKanbanDark"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_kejian"
+            android:icon="@mipmap/ic_launcher_kanban_dark"
+            android:roundIcon="@mipmap/ic_launcher_kanban_dark"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -266,6 +273,11 @@
             android:exported="false"
             android:theme="@style/AppTheme.TranslucentMorph"
             android:parentActivityName=".AiImportHistoryActivity" />
+        <service
+            android:name=".feature.update.UpdateDownloadForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

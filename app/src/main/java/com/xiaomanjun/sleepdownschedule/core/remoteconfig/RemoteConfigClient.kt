@@ -13,7 +13,7 @@ internal sealed interface BootstrapFetchResult {
 }
 
 internal class RemoteConfigClient(
-    private val apiBaseUrl: String = BuildConfig.SLEEPDOWN_API_BASE_URL,
+    private val apiBaseUrl: String,
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 ) {
     fun fetchBootstrap(etag: String?): BootstrapFetchResult {

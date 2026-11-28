@@ -19,7 +19,8 @@ data class AppExperience(val entranceAnimation:Boolean=true,val dock:List<String
     val haptics:Boolean=true, val predictiveBack:Boolean=true, val materialQuality:Float=1f,
     val showBreakDividers:Boolean=true, val showTeacher:Boolean=true, val showLocation:Boolean=true,
     val glass: com.xiaomanjun.sleepdownschedule.glass.GlassAppearance = com.xiaomanjun.sleepdownschedule.glass.GlassAppearance(),
-    val adaptiveStartupGlass:Boolean=true)
+    val adaptiveStartupGlass:Boolean=true,
+    val reduceMotion: Boolean = false)
 
 val LocalAppExperience = androidx.compose.runtime.compositionLocalOf { AppExperience() }
 
@@ -49,7 +50,8 @@ class AppExperiencePreferences private constructor(context:Context) {
         showBreakDividers=prefs.getBoolean("break-dividers",true), showTeacher=prefs.getBoolean("show-teacher",true),
         showLocation=prefs.getBoolean("show-location",true),
         glass=com.xiaomanjun.sleepdownschedule.glass.GlassAppearance.decode(prefs.getString("glass-v1",null)),
-        adaptiveStartupGlass=prefs.getBoolean("adaptive-startup-glass",true))
+        adaptiveStartupGlass=prefs.getBoolean("adaptive-startup-glass",true),
+        reduceMotion = prefs.getBoolean("reduce-motion", false))
     fun presentation(value:AppExperience) {
         check(prefs.edit().putBoolean("period-times",value.showPeriodTimes)
             .putFloat("card-tint",value.cardTint.coerceIn(0f,1f))
@@ -60,6 +62,11 @@ class AppExperiencePreferences private constructor(context:Context) {
             .putBoolean("show-location",value.showLocation)
             .putBoolean("adaptive-startup-glass",value.adaptiveStartupGlass).commit())
         mutable.value=read()
+    }
+
+    fun reduceMotion(enabled: Boolean) {
+        check(prefs.edit().putBoolean("reduce-motion", enabled).commit())
+        mutable.value = read()
     }
     fun entrance(enabled:Boolean) {
         check(prefs.edit().putBoolean("entrance",enabled).commit())

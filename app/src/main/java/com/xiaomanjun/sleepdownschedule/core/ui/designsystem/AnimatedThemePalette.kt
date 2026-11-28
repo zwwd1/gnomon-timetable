@@ -1,18 +1,14 @@
 package com.xiaomanjun.sleepdownschedule.core.ui.designsystem
 
-import android.animation.ValueAnimator
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 
-/** Retain the native palette and optics while theme roles change together. */
 @Composable
-internal fun animatedThemePalette(target: ColorScheme): ColorScheme {
-    val transition = tween<androidx.compose.ui.graphics.Color>(
-        durationMillis = if (ValueAnimator.areAnimatorsEnabled()) 320 else 0,
-        easing = androidx.compose.animation.core.FastOutSlowInEasing
-    )
+internal fun animatedThemePalette(target: ColorScheme, motionEnabled: Boolean): ColorScheme {
+    val transition = remember(motionEnabled) { SleepDownMotion.surface<Color>(motionEnabled) }
     return target.copy(
         primary = animateColorAsState(target.primary, transition, label = "theme-primary").value,
         onPrimary = animateColorAsState(target.onPrimary, transition, label = "theme-onPrimary").value,

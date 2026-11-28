@@ -24,7 +24,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -59,7 +58,7 @@ import androidx.compose.foundation.lazy.items
 import com.kyant.shapes.Capsule
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.AppIcon as Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -107,10 +106,8 @@ import com.kyant.backdrop.catalog.components.LiquidBottomTabs
 import com.kyant.backdrop.catalog.components.LiquidButton
 import com.kyant.backdrop.catalog.components.LiquidPanel
 import top.yukonga.miuix.kmp.basic.BasicComponent as MiuixBasicComponent
-import top.yukonga.miuix.kmp.basic.SmallTitle as MiuixSmallTitle
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.ArrowRight
-import top.yukonga.miuix.kmp.preference.ArrowPreference as MiuixArrowPreference
 import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.flow.map
@@ -137,7 +134,7 @@ fun SettingsAppIconStyleRow(
         title = "图标风格",
         backdrop = backdrop,
         config = config,
-        summary = "选择看板娘或简约图标风格",
+        summary = "选择简约或日历图标风格",
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         maxHeight = 260.dp,
@@ -213,7 +210,7 @@ fun SettingsHomeStartModeRow(
         title = "默认首页视图",
         backdrop = backdrop,
         config = config,
-        summary = "选择每次打开应用时进入日视图或周视图",
+        summary = "当前课表启动时默认打开${if (normalizedSelected == HomeStartMode.WEEK) "周视图" else "日视图"}",
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         maxHeight = 240.dp,
@@ -334,8 +331,10 @@ fun SettingsGroup(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val miuixLayout = LocalGlassMiuixEnabled.current
-    val shape = RoundedRectangle(if (miuixLayout) 24.dp else 30.dp)
+    val tokens = SleepDownDesignTokens.Preferences
+    val shape = RoundedRectangle(tokens.GroupCorner)
     val darkTheme = appUsesDarkTheme(config)
+    val groupColor = surfaceColorOverride ?: if (darkTheme) tokens.DarkGroup else tokens.LightGroup
     val contentColor = if (darkTheme) ComposeColor.White else ComposeColor(0xFF111111)
     if (miuixLayout && !com.xiaomanjun.sleepdownschedule.glass.LocalGlassAppearance.current.customized) {
         CompositionLocalProvider(LocalContentColor provides contentColor) {
@@ -343,10 +342,7 @@ fun SettingsGroup(
                 modifier = modifier
                     .then(surfaceModifier)
                     .clip(shape)
-                    .background(
-                        surfaceColorOverride
-                            ?: if (darkTheme) ComposeColor(0xFF1C1C1E) else ComposeColor(0xFFF7F7F7)
-                    ),
+                    .background(groupColor),
                 content = content
             )
         }
@@ -355,9 +351,9 @@ fun SettingsGroup(
     if (backdrop != null) {
         LiquidPanel(
             backdrop = backdrop,
-            modifier = modifier,
+            modifier = modifier.then(surfaceModifier),
             shape = shape,
-            surfaceColor = if (darkTheme) ComposeColor(0xFF1C1C1E).copy(alpha = 0.78f) else ComposeColor.White.copy(alpha = 0.94f)
+            surfaceColor = groupColor.copy(alpha = if (darkTheme) 0.78f else 0.94f)
         ) {
             CompositionLocalProvider(LocalContentColor provides contentColor) {
                 Column(Modifier.padding(vertical = if (miuixLayout) 0.dp else 4.dp), content = content)
@@ -367,8 +363,9 @@ fun SettingsGroup(
         CompositionLocalProvider(LocalContentColor provides contentColor) {
             Column(
                 modifier = modifier
+                    .then(surfaceModifier)
                     .clip(shape)
-                    .background(if (darkTheme) ComposeColor(0xFF1C1C1E) else ComposeColor.White)
+                    .background(groupColor)
                     .padding(vertical = if (miuixLayout) 0.dp else 4.dp),
                 content = content
             )
@@ -382,73 +379,14 @@ fun SettingsNavigationRow(
     subtitle: String,
     badgeText: String? = null,
     selected: Boolean = false,
+    iconRes: Int? = null,
+    notificationDescription: String? = null,
     onClick: () -> Unit
 ) {
-    val neutralSelection = MaterialTheme.colorScheme.onSurface
-    if (LocalGlassMiuixEnabled.current) {
-        MiuixArrowPreference(
-            title = title,
-            summary = subtitle,
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    neutralSelection.copy(alpha = if (selected) 0.10f else 0f)
-                ),
-            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-            endActions = {
-                if (badgeText != null) {
-                    Text(
-                        badgeText,
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier
-                            .clip(Capsule())
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                            .padding(horizontal = 9.dp, vertical = 4.dp)
-                    )
-                }
-            },
-            onClick = onClick
-        )
-        return
-    }
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(70.dp)
-            .background(
-                neutralSelection.copy(
-                    alpha = when {
-                        pressed -> 0.12f
-                        selected -> 0.10f
-                        else -> 0f
-                    }
-                )
-            )
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (badgeText != null) {
-            Text(
-                badgeText,
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier
-                    .clip(Capsule())
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                    .padding(horizontal = 9.dp, vertical = 4.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(">", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    SleepDownPreferenceRow(
+        title, subtitle, SleepDownRowTail.Arrow(notificationDescription, onClick),
+        iconRes = iconRes, badgeText = badgeText, selected = selected
+    )
 }
 
 /**
@@ -468,116 +406,52 @@ internal fun SettingsForwardIndicator(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SettingsToggleRow(title: String, subtitle: String, checked: Boolean, backdrop: Backdrop?, enabled: Boolean = true, badgeText: String? = null, onCheckedChange: (Boolean) -> Unit) {
-    if (LocalGlassMiuixEnabled.current) {
-        GlassMiuixInteractivePreference(
-            title = title,
-            summary = subtitle.takeIf { it.isNotBlank() },
-            badgeText = badgeText,
-            controlWidth = 64.dp,
-            controlHeight = 28.dp,
-            enabled = enabled
-        ) {
-            if (enabled) {
-                LiquidControlToggle(checked, onCheckedChange, backdrop)
-            } else {
-                LiquidControlToggle(checked, {}, backdrop)
-            }
-        }
-        return
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(if (subtitle.isBlank()) 56.dp else 76.dp)
-            .graphicsLayer(alpha = if (enabled) 1f else 0.48f)
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .offset(y = 1.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
-        ) {
-            PreferenceLabel(title, badgeText)
-            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(12.dp))
-        if (enabled) {
-            LiquidControlToggle(checked, onCheckedChange, backdrop)
-        } else {
-            LiquidControlToggle(checked, {}, backdrop)
-        }
-    }
+fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    backdrop: Backdrop? = LocalSettingsControlBackdrop.current,
+    enabled: Boolean = true,
+    badgeText: String? = null,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    SleepDownPreferenceRow(
+        title = title,
+        summary = subtitle,
+        tail = SleepDownRowTail.Toggle(checked, onCheckedChange),
+        badgeText = badgeText,
+        enabled = enabled,
+        backdrop = backdrop ?: LocalSettingsControlBackdrop.current
+    )
 }
 
 @Composable
-fun SettingsActionRow(
+internal fun SettingsActionRow(
     title: String,
     subtitle: String,
     buttonText: String,
     iconRes: Int,
-    backdrop: Backdrop?,
+    backdrop: Backdrop? = LocalSettingsControlBackdrop.current,
     destructive: Boolean = false,
     badgeText: String? = null,
+    enabled: Boolean = true,
+    actionState: SleepDownActionState = SleepDownActionState.Ready,
+    actionStyle: SleepDownActionStyle = if (destructive) SleepDownActionStyle.Warning else SleepDownActionStyle.Primary,
     onClick: () -> Unit
 ) {
-    if (LocalGlassMiuixEnabled.current) {
-        MiuixBasicComponent(
-            modifier = Modifier.fillMaxWidth(),
-            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-            endActions = {
-                DialogLiquidButton(
-                    backdrop = backdrop,
-                    label = buttonText,
-                    onClick = onClick,
-                    role = if (destructive) DialogButtonRole.Cancel else DialogButtonRole.Confirm,
-                    iconRes = iconRes,
-                    destructiveFilled = destructive
-                )
-            }
-        ) { SettingsPreferenceText(title, subtitle, badgeText) }
-        return
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(76.dp)
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .offset(y = 1.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
-        ) {
-            PreferenceLabel(title, badgeText)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.width(12.dp))
-        DialogLiquidButton(
-            backdrop = backdrop,
-            label = buttonText,
-            onClick = onClick,
-            role = if (destructive) DialogButtonRole.Cancel else DialogButtonRole.Confirm,
-            iconRes = iconRes,
-            destructiveFilled = destructive
-        )
-    }
+    SleepDownPreferenceRow(
+        title = title,
+        summary = subtitle,
+        tail = SleepDownRowTail.Action(buttonText, onClick, iconRes, actionStyle, actionState),
+        badgeText = badgeText,
+        enabled = enabled,
+        backdrop = backdrop ?: LocalSettingsControlBackdrop.current
+    )
 }
 
 @Composable
 fun SettingsDivider() {
-    if (LocalGlassMiuixEnabled.current) return
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp)
-            .height(1.dp)
-            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f))
-    )
+    SleepDownPreferenceDivider()
 }
 
 @Composable
@@ -826,51 +700,21 @@ fun SettingsPickerValueRow(
     value: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    backdrop: Backdrop? = LocalSettingsControlBackdrop.current
 ) {
-    if (LocalGlassMiuixEnabled.current) {
-        MiuixArrowPreference(
-            title = title,
-            endActions = {
-                if (value.isBlank() || value.startsWith("待设置")) {
-                    DialogLiquidButton(LocalSettingsControlBackdrop.current, "待设置", { if (enabled) onClick() },
-                        role = DialogButtonRole.Cancel, destructiveFilled = true)
-                } else Text(
-                    value.ifBlank { "未设置" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
+    SleepDownPreferenceRow(
+        title = title,
+        summary = null,
+        tail = SleepDownRowTail.Choice(
+            value = value.ifBlank { "待设置" },
             onClick = onClick,
-            enabled = enabled,
-            modifier = modifier.fillMaxWidth(),
-            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-        )
-        return
-    }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(58.dp)
-            .graphicsLayer(alpha = if (enabled) 1f else 0.48f)
-            .clickable(enabled = enabled, interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier
-                .weight(1f)
-                .offset(y = 1.dp)
-        )
-        if (value.isBlank() || value.startsWith("待设置")) DialogLiquidButton(LocalSettingsControlBackdrop.current, "待设置", { if (enabled) onClick() },
-            role = DialogButtonRole.Cancel, destructiveFilled = true)
-        else Text(value, modifier = Modifier.offset(y = 1.dp).widthIn(min = 88.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1)
-    }
+            isUnset = value.isBlank()
+        ),
+        modifier = modifier,
+        enabled = enabled,
+        backdrop = backdrop ?: LocalSettingsControlBackdrop.current
+    )
 }
 
 fun showNativeDatePicker(context: Context, currentValue: String, onPicked: (String) -> Unit) {
@@ -1383,25 +1227,23 @@ internal fun CollapsibleChangelogRow(version: String, body: String, date: String
             .toList()
     }
     var expanded by rememberSaveable(version) { mutableStateOf(isCurrentVersion) }
-    val gentleExpansionEasing = remember {
-        CubicBezierEasing(0.20f, 0f, 0f, 1f)
-    }
+    val motionEnabled = LocalSleepDownMotionEnabled.current
     val arrowRotation by animateFloatAsState(
         targetValue = if (expanded) 90f else -90f,
-        animationSpec = tween(180, easing = gentleExpansionEasing),
-        label = "changelog-arrow-$version"
+        animationSpec = SleepDownMotion.control(motionEnabled),
+        label = "版本说明展开箭头"
     )
     val details: @Composable () -> Unit = {
         AnimatedVisibility(
             visible = expanded,
             enter = expandVertically(
-                animationSpec = tween(420, easing = gentleExpansionEasing),
+                animationSpec = SleepDownMotion.surface(motionEnabled),
                 expandFrom = Alignment.Top
-            ) + fadeIn(tween(280, delayMillis = 60)),
+            ) + fadeIn(SleepDownMotion.surface(motionEnabled)),
             exit = shrinkVertically(
-                animationSpec = tween(320, easing = gentleExpansionEasing),
+                animationSpec = SleepDownMotion.surface(motionEnabled),
                 shrinkTowards = Alignment.Top
-            ) + fadeOut(tween(220))
+            ) + fadeOut(SleepDownMotion.surface(motionEnabled))
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -1495,20 +1337,14 @@ internal fun CollapsibleChangelogRow(version: String, body: String, date: String
 
 @Composable
 fun GlassPreferenceCategory(text: String, modifier: Modifier = Modifier) {
-    if (LocalGlassMiuixEnabled.current) {
-        MiuixSmallTitle(
-            text = text,
-            modifier = modifier.fillMaxWidth(),
-            insideMargin = PaddingValues(start = 6.dp, top = 8.dp, bottom = 8.dp)
-        )
-    } else {
-        Text(
-            text = text,
-            modifier = modifier.padding(start = 4.dp, bottom = 4.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
+    val tokens = SleepDownDesignTokens.Preferences
+    Text(
+        text = text,
+        modifier = modifier.fillMaxWidth()
+            .padding(start = tokens.SectionTitleInset, top = tokens.SectionTitleVertical, bottom = tokens.SectionTitleVertical),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 @Composable
@@ -1557,7 +1393,8 @@ fun GlassPreferenceSection(
         horizontalAlignment = Alignment.Start
     ) {
         if (badgeText == null) GlassPreferenceCategory(title) else {
-            Row(Modifier.padding(start = 6.dp, top = 8.dp, bottom = 8.dp)) {
+            val tokens = SleepDownDesignTokens.Preferences
+            Row(Modifier.padding(start = tokens.SectionTitleInset, top = tokens.SectionTitleVertical, bottom = tokens.SectionTitleVertical)) {
                 PreferenceLabel(title, badgeText, style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -1631,67 +1468,59 @@ fun SettingsActionButton(
     modifier: Modifier = Modifier,
     destructive: Boolean = false,
     monochrome: Boolean = false,
-    glowing: Boolean = false,
     badgeText: String? = null
 ) {
-    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val monochromeSurface = if (darkTheme) ComposeColor.Black else ComposeColor.White
-    val tint = when {
-        destructive -> ComposeColor(0xFFFF453A)
-        monochrome -> monochromeSurface
-        else -> MaterialTheme.colorScheme.primary
-    }
-    val textColor = if (monochrome) {
-        if (darkTheme) ComposeColor.White else ComposeColor.Black
-    } else {
-        ComposeColor.White
-    }
+    SleepDownCapsuleButton(
+        label = label,
+        onClick = onClick,
+        modifier = modifier,
+        style = when {
+            destructive -> SleepDownActionStyle.Warning
+            monochrome -> SleepDownActionStyle.Secondary
+            else -> SleepDownActionStyle.Primary
+        },
+        badgeText = badgeText,
+        backdrop = backdrop ?: LocalSettingsControlBackdrop.current
+    )
+}
+
+@Composable
+internal fun GlassEditorActionButton(
+    label: String,
+    backdrop: Backdrop?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tint = MaterialTheme.colorScheme.primary
     if (backdrop != null) {
         LiquidButton(
             onClick = onClick,
             backdrop = backdrop,
-            modifier = if (badgeText == null) modifier else modifier.heightIn(min = 42.dp),
-            height = if (badgeText == null) 42.dp else Dp.Unspecified,
+            modifier = modifier,
+            height = 42.dp,
             tint = tint,
-            surfaceColor = tint.copy(
-                alpha = when {
-                    destructive -> 0.86f
-                    monochrome && darkTheme -> 0.58f
-                    monochrome -> 0.74f
-                    glowing -> 0.64f
-                    else -> 0.84f
-                }
-            ),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (badgeText == null) 0.dp else 6.dp),
-            shadowStyle = if (glowing) Shadow(radius = 14.dp, color = tint.copy(alpha = 0.26f)) else Shadow.Default,
-            blurRadius = if (glowing) 8.dp else 4.dp,
+            surfaceColor = tint.copy(alpha = 0.84f),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            shadowStyle = Shadow.Default,
+            blurRadius = 4.dp,
             lensHeight = 14.dp,
             lensAmount = 18.dp,
             chromaticAberration = false
         ) {
-            PreferenceLabel(label, badgeText, style = MaterialTheme.typography.labelLarge,
-                color = textColor, badgeColor = textColor, centered = true, fontWeight = FontWeight.SemiBold)
+            Text(label, style = MaterialTheme.typography.labelLarge,
+                color = ComposeColor.White, fontWeight = FontWeight.SemiBold)
         }
     } else {
         Box(
             modifier = modifier
                 .clip(Capsule())
-                .background(
-                    tint.copy(
-                        alpha = when {
-                            destructive -> 0.90f
-                            monochrome && darkTheme -> 0.72f
-                            monochrome -> 0.88f
-                            else -> 0.88f
-                        }
-                    )
-                )
+                .background(tint.copy(alpha = 0.88f))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 11.dp),
             contentAlignment = Alignment.Center
         ) {
-            PreferenceLabel(label, badgeText, style = MaterialTheme.typography.labelLarge,
-                color = textColor, badgeColor = textColor, centered = true, fontWeight = FontWeight.SemiBold)
+            Text(label, style = MaterialTheme.typography.labelLarge,
+                color = ComposeColor.White, fontWeight = FontWeight.SemiBold)
         }
     }
 }

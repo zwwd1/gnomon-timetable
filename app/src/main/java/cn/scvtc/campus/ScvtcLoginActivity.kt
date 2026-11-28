@@ -298,6 +298,7 @@ class ScvtcLoginActivity : ComponentActivity() {
                             if(!childDestroyed){childDestroyed=true;child.stopLoading();child.destroy()}
                             if(popup===dialog)popup=null
                         }
+                        dialog.window?.let(com.xiaomanjun.sleepdownschedule.app.config.DeviceExperience::protectPopup)
                         popup=dialog;dialog.show();dialog.window?.setLayout(-1,-1)
                         (resultMsg.obj as WebView.WebViewTransport).webView=child
                         resultMsg.sendToTarget();return true

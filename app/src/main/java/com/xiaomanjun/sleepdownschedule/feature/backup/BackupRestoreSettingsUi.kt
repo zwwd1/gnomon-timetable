@@ -3,7 +3,6 @@ package com.xiaomanjun.sleepdownschedule.feature.backup
 import com.xiaomanjun.sleepdownschedule.app.ui.*
 import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.*
 import com.xiaomanjun.sleepdownschedule.feature.settings.*
-import com.xiaomanjun.sleepdownschedule.feature.course.editor.*
 
 
 import com.xiaomanjun.sleepdownschedule.*
@@ -16,18 +15,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,17 +30,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -82,6 +77,8 @@ fun BackupRestoreSettingsScreen(
     var busyLabel by remember { mutableStateOf<String?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
+    var saveState by remember { mutableStateOf(SleepDownActionState.Ready) }
+    var selectingSaveLocation by rememberSaveable { mutableStateOf(false) }
 
     fun showFailure(title: String, guidance: String, error: Throwable) {
         Log.e("SleepDownBackup", title, error)
@@ -94,19 +91,26 @@ fun BackupRestoreSettingsScreen(
         // when the suggested display name ends in `.sleepdown`.
         contract = ActivityResultContracts.CreateDocument(BackupDocumentMimeType)
     ) { destination ->
+        selectingSaveLocation = false
         if (destination == null) return@rememberLauncherForActivityResult
         scope.launch {
+            saveState = SleepDownActionState.Busy
             busyLabel = "正在整理课表、设置和图片…"
             statusMessage = null
             statusIsError = false
             runCatching {
-                val archive = BackupExportService(app, app.database).export()
-                val output = context.contentResolver.openOutputStream(destination, "wt")
-                    ?: error("系统未能打开备份保存位置")
-                output.use { BackupCodec.write(it, archive) }
+                withContext(Dispatchers.IO) {
+                    val archive = BackupExportService(app, app.database).export()
+                    val output = context.contentResolver.openOutputStream(destination, "wt")
+                        ?: error("系统未能打开备份保存位置")
+                    output.use { BackupCodec.write(it, archive) }
+                }
             }.onSuccess {
+                saveState = SleepDownActionState.Done
                 statusMessage = "备份已保存。应用里的课表和设置没有变化。"
             }.onFailure { error ->
+                if (error is CancellationException) throw error
+                saveState = SleepDownActionState.Ready
                 showFailure(
                     title = "备份没有保存成功",
                     guidance = "请重新选择保存位置，并确认设备还有足够的可用空间",
@@ -123,14 +127,10 @@ fun BackupRestoreSettingsScreen(
         source?.let(onOpenPreview)
     }
 
-    LazyColumn(
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = topPadding,
-            bottom = DockScrollPadding
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    SleepDownSecondaryPageList(
+        contentTopPadding = topPadding,
+        contentBottomPadding = DockScrollPadding,
+        modifier = Modifier.fillMaxSize()
     ) {
         item(key = "timetable-files") { TimetableFilesPanel(state, backdrop) }
         item(key = "backup-scope") {
@@ -172,11 +172,24 @@ fun BackupRestoreSettingsScreen(
                     SettingsActionRow(
                         title = "保存当前数据",
                         subtitle = "把上面的内容保存成一个 .sleepdown 备份文件",
-                        buttonText = "保存",
+                        buttonText = when (saveState) {
+                            SleepDownActionState.Busy -> "保存中"
+                            SleepDownActionState.Done -> "已保存"
+                            SleepDownActionState.Ready -> "保存"
+                        },
                         iconRes = R.drawable.ic_share_schedule,
                         backdrop = backdrop,
+                        enabled = !selectingSaveLocation,
+                        actionState = saveState,
                         onClick = {
-                            if (busyLabel == null) exportLauncher.launch(defaultFileName)
+                            if (busyLabel == null && !selectingSaveLocation) {
+                                saveState = SleepDownActionState.Ready
+                                selectingSaveLocation = true
+                                runCatching { exportLauncher.launch(defaultFileName) }.onFailure { error ->
+                                    selectingSaveLocation = false
+                                    showFailure("无法选择备份保存位置", "请重试", error)
+                                }
+                            }
                         }
                     )
                     SettingsDivider()
@@ -186,6 +199,8 @@ fun BackupRestoreSettingsScreen(
                         buttonText = "选择",
                         iconRes = R.drawable.ic_download,
                         backdrop = backdrop,
+                        enabled = busyLabel == null && !selectingSaveLocation,
+                        actionStyle = SleepDownActionStyle.Secondary,
                         onClick = {
                             if (busyLabel == null) importLauncher.launch(arrayOf("*/*"))
                         }
@@ -236,33 +251,36 @@ fun BackupRestorePreviewScreen(
         busyLabel = "正在检查备份文件…"
         statusMessage = null
         statusIsError = false
-        runCatching {
-            val input = context.contentResolver.openInputStream(source)
-                ?: error("系统未能打开备份文件")
-            val archive = input.use { BackupCodec.decode(it) }
-            AppIdentity.requireTrustedBackupSource(
-                archive.manifest.sourcePackageName,
-                app.packageName
-            )
-            val operationId = newBackupRestoreOperationId()
-            val restoreService = BackupRestoreService(app, app.database)
-            val existing = restoreService.readTargetSnapshot()
-            val plan = BackupImportPlanBuilder.build(archive, operationId, existing)
-            BackupRestorePreviewState(
-                archive = archive,
-                operationId = operationId,
-                report = BackupPreviewReportBuilder.build(archive, plan)
-            )
-        }.onSuccess { nextPreview ->
-            preview = nextPreview
-        }.onFailure { error ->
+        try {
+            preview = withContext(Dispatchers.IO) {
+                val input = context.contentResolver.openInputStream(source)
+                    ?: error("系统未能打开备份文件")
+                val archive = input.use { BackupCodec.decode(it) }
+                AppIdentity.requireTrustedBackupSource(
+                    archive.manifest.sourcePackageName,
+                    app.packageName
+                )
+                val operationId = newBackupRestoreOperationId()
+                val restoreService = BackupRestoreService(app, app.database)
+                val existing = restoreService.readTargetSnapshot()
+                val plan = BackupImportPlanBuilder.build(archive, operationId, existing)
+                BackupRestorePreviewState(
+                    archive = archive,
+                    operationId = operationId,
+                    report = BackupPreviewReportBuilder.build(archive, plan)
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
             showFailure(
                 title = "无法读取这份备份",
                 guidance = "它可能不是兼容的课表备份、文件不完整，或来自暂不支持的版本；你现有的数据没有变化",
                 error = error
             )
+        } finally {
+            busyLabel = null
         }
-        busyLabel = null
     }
 
     fun restorePreview(previewState: BackupRestorePreviewState) {
@@ -297,14 +315,10 @@ fun BackupRestorePreviewScreen(
         }
     }
 
-    LazyColumn(
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = topPadding,
-            bottom = DockScrollPadding
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    SleepDownSecondaryPageList(
+        contentTopPadding = topPadding,
+        contentBottomPadding = DockScrollPadding,
+        modifier = Modifier.fillMaxSize()
     ) {
         if (busyLabel != null || statusMessage != null) {
             item(key = "backup-preview-status") {
@@ -526,12 +540,11 @@ private fun BackupPreviewContent(
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    SettingsActionButton(
+                    SleepDownCapsuleButton(
                         label = "继续恢复",
-                        backdrop = backdrop,
                         onClick = onConfirm,
                         modifier = Modifier.fillMaxWidth(),
-                        destructive = true
+                        style = SleepDownActionStyle.Warning
                     )
                 }
             }
@@ -547,59 +560,13 @@ private fun BackupGuideCarousel(
     config: ScheduleConfigEntity
 ) {
     if (pages.isEmpty()) return
-    val pagerState = rememberPagerState(pageCount = { pages.size })
     GlassPreferenceSection(sectionTitle) {
         SettingsGroup(backdrop = backdrop, config = config, modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(272.dp)
-                ) { pageIndex ->
-                    val page = pages[pageIndex]
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 22.dp, vertical = 18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(page.iconRes),
-                            contentDescription = null,
-                            modifier = Modifier.size(52.dp),
-                            tint = page.tint ?: MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = page.title,
-                            modifier = Modifier.padding(top = 15.dp),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = page.message,
-                            modifier = Modifier.padding(top = 7.dp),
-                            style = if (page.message.length > 56) {
-                                MaterialTheme.typography.bodySmall
-                            } else {
-                                MaterialTheme.typography.bodyMedium
-                            },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
+            SleepDownHeroCarousel(pages.size) { pageIndex ->
+                val page = pages[pageIndex]
+                SleepDownHeroContent(page.title, page.message) {
+                    SleepDownHeroIcon(page.iconRes, page.tint ?: MaterialTheme.colorScheme.primary)
                 }
-                ProjectPagerIndicator(
-                    pagerState = pagerState,
-                    pageCount = pages.size,
-                    modifier = Modifier.padding(bottom = 12.dp)
-                )
             }
         }
     }

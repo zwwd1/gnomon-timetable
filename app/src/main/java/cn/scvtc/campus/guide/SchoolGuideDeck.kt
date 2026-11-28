@@ -4,39 +4,61 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.shapes.Capsule
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
-/** A finite demonstration and three actual steps per page. */
+/** A finite demonstration and three concise interactive steps per page. */
 @Composable
-fun SchoolGuideDeck(appName: String, settingsLabel: String, modifier: Modifier = Modifier,
-    initialPage: Int = 0, reduceMotion: Boolean = false, onPageChanged: (Int) -> Unit,
-    onClose: () -> Unit, onFinish: () -> Unit, onConnect: () -> Unit, onBackToWelcome: () -> Unit) {
+fun SchoolGuideDeck(
+    appName: String,
+    settingsLabel: String,
+    modifier: Modifier = Modifier,
+    initialPage: Int = 0,
+    reduceMotion: Boolean = false,
+    onPageChanged: (Int) -> Unit,
+    onClose: () -> Unit,
+    onFinish: () -> Unit,
+    onConnect: () -> Unit,
+    onBackToWelcome: () -> Unit
+) {
     val warm = appName.startsWith("Gnomon")
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
-    val paper = MaterialTheme.colorScheme.surface
-    val ink = if (dark) Color(0xFFF1F1EF) else Color(0xFF242424)
-    val muted = if (dark) Color(0xFFB8B8B4) else Color(0xFF686864)
+    val palette = guideCanvasColors(dark)
     val pager = rememberPagerState(initialPage.coerceIn(0, 5)) { 6 }
     val scope = rememberCoroutineScope()
     val callback by rememberUpdatedState(onPageChanged)
@@ -46,83 +68,285 @@ fun SchoolGuideDeck(appName: String, settingsLabel: String, modifier: Modifier =
     LaunchedEffect(reduceMotion) {
         if (reduceMotion) { copy.snapTo(1f); actions.snapTo(1f) }
         else {
-            launch { delay(150); copy.animateTo(1f, tween(650)) }
-            launch { delay(550); actions.animateTo(1f, tween(350)) }
+            launch { delay(45); copy.animateTo(1f, tween(310, easing = FastOutSlowInEasing)) }
+            launch { delay(100); actions.animateTo(1f, tween(250)) }
         }
     }
-    fun navigate(target: Int) { if (!pager.isScrollInProgress) scope.launch {
-        if (reduceMotion) pager.scrollToPage(target) else pager.animateScrollToPage(target)
-    } }
+    fun navigate(target: Int) {
+        if (!pager.isScrollInProgress) scope.launch {
+            if (reduceMotion) pager.scrollToPage(target) else pager.animateScrollToPage(target)
+        }
+    }
     val page = pager.currentPage
     BackHandler { if (page > 0) navigate(page - 1) else onBackToWelcome() }
-    Box(modifier.background(paper).safeDrawingPadding()) {
-        val accent = if (warm) Color(0xFF4385EF) else Color(0xFF2AA991)
-        Column(Modifier.fillMaxSize().padding(horizontal = 28.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(appName, color = ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onClose, colors = ButtonDefaults.textButtonColors(contentColor = muted)) { Text("稍后再看") }
+    Box(modifier.guideAtmosphericBackdrop(dark).safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.accentSoft)
+                            .border(1.dp, palette.cardBorder, RoundedCornerShape(9.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painterResource(com.xiaomanjun.sleepdownschedule.R.drawable.brand_app_icon),
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp))
+                        )
+                    }
+                    Text(appName, color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Box(
+                        Modifier
+                            .clip(Capsule())
+                            .background(palette.accentSoft)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            "${page + 1} / 6",
+                            color = palette.accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .clip(Capsule())
+                        .background(palette.cardSurface)
+                        .border(1.dp, palette.cardBorder, Capsule())
+                        .clickable(role = Role.Button, onClick = onClose)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text("跳过", color = palette.muted, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                }
             }
-            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 0) { index ->
+
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                beyondViewportPageCount = 0
+            ) { index ->
                 val lesson = paperLesson(index, settingsLabel, warm)
                 var expanded by rememberSaveable(index) { mutableStateOf(false) }
                 var activeStep by remember(index) { mutableIntStateOf(0) }
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 12.dp)) {
-                    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f)) {
-                        GuideScenePlayer(index, warm, dark,
-                            active = pager.settledPage == index && !pager.isScrollInProgress, reduceMotion = reduceMotion,
-                            onStep = { activeStep = it })
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(top = 4.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    GuideFrostedCard(
+                        dark = dark,
+                        corner = 26.dp,
+                        contentPadding = PaddingValues(10.dp)
+                    ) {
+                        GuideScenePlayer(
+                            page = index,
+                            warm = warm,
+                            dark = dark,
+                            active = pager.settledPage == index && !pager.isScrollInProgress,
+                            reduceMotion = reduceMotion,
+                            onStep = { activeStep = it }
+                        )
                     }
-                    Column(Modifier.fillMaxWidth().graphicsLayer {
-                        alpha = copy.value
-                        translationY = if (reduceMotion) 0f else (1f - copy.value) * 28.dp.toPx()
-                    }) {
-                        Spacer(Modifier.height(18.dp))
-                        Text(lesson.title, color = ink, fontSize = 27.sp, lineHeight = 37.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(18.dp))
+
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = copy.value
+                                translationY = if (reduceMotion) 0f else (1f - copy.value) * 20.dp.toPx()
+                            },
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            lesson.title,
+                            color = palette.ink,
+                            fontSize = 23.sp,
+                            lineHeight = 31.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
                         lesson.steps.forEachIndexed { number, step ->
-                            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.Top) {
-                                Text("${number + 1}.", color = if (number == activeStep) accent else muted, fontSize = 14.sp, lineHeight = 23.sp, modifier = Modifier.width(25.dp))
-                                Text(step, color = if (number == activeStep) accent else ink, fontSize = 14.sp, lineHeight = 23.sp, modifier = Modifier.weight(1f))
+                            val isActive = number == activeStep
+                            val rowBg by animateColorAsState(
+                                if (isActive) palette.cardHighlight else palette.cardSurface.copy(alpha = if (dark) 0.52f else 0.56f),
+                                if (reduceMotion) snap() else tween(220),
+                                label = "step-row-bg"
+                            )
+                            val rowBorder by animateColorAsState(
+                                if (isActive) palette.accentBorder else palette.cardBorder.copy(alpha = if (dark) 0.08f else 0.72f),
+                                if (reduceMotion) snap() else tween(220),
+                                label = "step-row-border"
+                            )
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(rowBg)
+                                    .border(if (isActive) 1.2.dp else 1.dp, rowBorder, RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(11.dp)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isActive) palette.accent else palette.accentSoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "${number + 1}",
+                                        color = if (isActive) Color.White else palette.accent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Text(
+                                    step,
+                                    color = if (isActive) palette.ink else palette.muted,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 20.sp,
+                                    fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
-                        TextButton(onClick = { expanded = !expanded }, colors = ButtonDefaults.textButtonColors(contentColor = muted),
-                            contentPadding = PaddingValues(vertical = 4.dp), modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(if (expanded) "收起详细说明 −" else "还有不清楚的？看详细说明 +", fontSize = 12.sp)
-                        }
-                        AnimatedVisibility(expanded,
-                            enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
-                            exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()) {
-                            Text(lesson.detail, color = muted, fontSize = 13.sp, lineHeight = 22.sp,
-                                modifier = Modifier.padding(bottom = 16.dp))
+
+                        GuideFrostedCard(
+                            dark = dark,
+                            corner = 16.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role = Role.Button) { expanded = !expanded },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    if (expanded) "收起详细说明" else "查看补充说明",
+                                    color = palette.muted,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Icon(
+                                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                    contentDescription = null,
+                                    tint = palette.muted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            AnimatedVisibility(
+                                expanded,
+                                enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                                exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+                            ) {
+                                Text(
+                                    lesson.detail,
+                                    color = palette.muted,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 19.sp,
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
-            if (page == 0 || page == 5) TextButton(onClick = onConnect,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("现在去连接学校教务 ↗", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+
+            if (page == 0 || page == 5) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 6.dp)
+                        .clip(Capsule())
+                        .background(palette.accentSoft)
+                        .border(BorderStroke(1.dp, palette.accent.copy(alpha = 0.25f)), Capsule())
+                        .clickable(role = Role.Button, onClick = onConnect)
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "现在去连接学校教务",
+                        color = palette.accent,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp).graphicsLayer { alpha = actions.value },
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("${page + 1} / 6", color = muted, fontSize = 12.sp)
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        repeat(6) { dot -> Box(Modifier.size(if (dot == page) 6.dp else 4.dp)
-                            .background(if (dot == page) ink else muted.copy(alpha = .25f), CircleShape)) }
+
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 14.dp)
+                    .graphicsLayer { alpha = actions.value },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    repeat(6) { dot ->
+                        val width by animateDpAsState(
+                            targetValue = if (dot == page) 20.dp else 6.dp,
+                            animationSpec = if (reduceMotion) snap() else spring(dampingRatio = .76f, stiffness = 500f),
+                            label = "guide-page-dot"
+                        )
+                        Box(
+                            Modifier
+                                .height(6.dp)
+                                .width(width)
+                                .clip(Capsule())
+                                .background(if (dot == page) palette.accent else palette.muted.copy(alpha = .28f))
+                        )
                     }
                 }
-                TextButton(onClick = { if (page == 0) onBackToWelcome() else navigate(page - 1) },
-                    colors = ButtonDefaults.textButtonColors(contentColor = muted)) { Text(if (page == 0) "准备检查" else "上一步", fontSize = 12.sp) }
-                Spacer(Modifier.width(10.dp))
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    PaperGuideArrow(warm, dark, reduceMotion,
-                        if (page == 5) "完成操作步骤" else "下一步，第 ${page + 2} 页",
-                        enabled = actions.value > .95f && !pager.isScrollInProgress,
-                        onClick = { if (page == 5) onFinish() else navigate(page + 1) })
-                    Text(if (page == 5) "完成" else "下一步", color = muted, fontSize = 10.sp,
-                        modifier = Modifier.padding(top = 5.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GuideActionPill(
+                        label = if (page == 0) "环境检查" else "上一步",
+                        dark = dark,
+                        reduceMotion = reduceMotion,
+                        primary = false,
+                        padding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+                        onClick = { if (page == 0) onBackToWelcome() else navigate(page - 1) }
+                    )
+                    GuideActionPill(
+                        label = if (page == 5) "完成" else "下一步",
+                        dark = dark,
+                        reduceMotion = reduceMotion,
+                        primary = true,
+                        enabled = actions.value > .85f && !pager.isScrollInProgress,
+                        padding = PaddingValues(horizontal = 20.dp, vertical = 11.dp),
+                        onClick = { if (page == 5) onFinish() else navigate(page + 1) },
+                        trailing = {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
+                    )
                 }
             }
         }

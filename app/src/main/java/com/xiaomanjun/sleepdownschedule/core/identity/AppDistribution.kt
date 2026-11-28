@@ -14,6 +14,5 @@ object AppDistribution {
         else -> error("Unknown SleepDown distribution channel: ${BuildConfig.DISTRIBUTION_CHANNEL}")
     }
 
-    val supportsSelfUpdate: Boolean
-        get() = channel == DistributionChannel.GITHUB
+    val supportsSelfUpdate: Boolean = true
 }

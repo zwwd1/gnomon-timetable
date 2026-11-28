@@ -1143,9 +1143,10 @@ internal object WeekScheduleWidgetRenderer {
             context.resources.configuration.fontScale
         )
         val periodWindow = weekWidgetPeriodWindow(state.periods, size, now)
+        val display = com.xiaomanjun.sleepdownschedule.feature.widget.readWeekWidgetDisplay(context)
         val scrollable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val surfacePeriodWindow = if (scrollable) {
-            WeekWidgetPeriodWindow(0, minOf(5, state.periods.size))
+            WeekWidgetPeriodWindow(0, minOf(display.visibleRows, state.periods.size))
         } else {
             periodWindow
         }
@@ -1198,7 +1199,8 @@ internal object WeekScheduleWidgetRenderer {
                     visibleCourses = widgetCourses,
                     surface = surface,
                     metrics = metrics,
-                    courseColors = courseColors
+                    courseColors = courseColors,
+                    display = display
                 )
             } else {
                 applyWeekNativeContent(
@@ -1431,7 +1433,8 @@ internal object WeekScheduleWidgetRenderer {
         visibleCourses: List<CourseEntity>,
         surface: ExpandedWidgetSurface,
         metrics: WeekWidgetLayoutMetrics,
-        courseColors: Map<String, Int>
+        courseColors: Map<String, Int>,
+        display: com.xiaomanjun.sleepdownschedule.feature.widget.WeekWidgetDisplay
     ) {
         val density = context.resources.displayMetrics.density
         fun px(dp: Int) = (dp * density).roundToInt()
@@ -1472,7 +1475,8 @@ internal object WeekScheduleWidgetRenderer {
         val timelineTopDp = metrics.paddingDp + metrics.headerHeightDp + 6f +
             metrics.weekdayHeaderHeightDp
         val timelineBottomDp = size.heightDp - metrics.paddingDp - 6f
-        val rowHeightDp = ((timelineBottomDp - timelineTopDp) / 5f).coerceAtLeast(24f)
+        val minimumRowHeight = if (display.visibleRows == 5) 24f else 17f
+        val rowHeightDp = ((timelineBottomDp - timelineTopDp) / display.visibleRows).coerceAtLeast(minimumRowHeight)
         val rowWidthDp = (
             size.widthDp - metrics.paddingDp * 2f - 12f
         ).coerceAtLeast(96f)
@@ -1494,7 +1498,8 @@ internal object WeekScheduleWidgetRenderer {
                         surface = surface,
                         metrics = metrics,
                         courseColors = courseColors,
-                        now = now
+                        now = now,
+                        courseText = display.courseText
                     )
                 )
                 setOnClickFillInIntent(R.id.widget_week_scroll_row_root, Intent())
@@ -1505,7 +1510,7 @@ internal object WeekScheduleWidgetRenderer {
         setPendingIntentTemplate(R.id.widget_week_period_list, openAppPendingIntent(context))
         setScrollPosition(
             R.id.widget_week_period_list,
-            weekWidgetInitialScrollPosition(state.periods.take(12), now, 5)
+            weekWidgetInitialScrollPosition(state.periods.take(12), now, display.visibleRows)
         )
     }
 
@@ -1519,7 +1524,8 @@ internal object WeekScheduleWidgetRenderer {
         surface: ExpandedWidgetSurface,
         metrics: WeekWidgetLayoutMetrics,
         courseColors: Map<String, Int>,
-        now: LocalTime
+        now: LocalTime,
+        courseText: Boolean
     ): Bitmap {
         val renderScale = 1.6f
         val bitmap = Bitmap.createBitmap(
@@ -1618,6 +1624,7 @@ internal object WeekScheduleWidgetRenderer {
                         )
                     }
 
+                    if (!courseText) return@forEachIndexed
                     val textColor = if (opaque) {
                         readableWidgetTextColor(courseColor)
                     } else {

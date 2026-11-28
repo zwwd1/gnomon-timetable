@@ -1,6 +1,8 @@
 package com.xiaomanjun.sleepdownschedule.feature.home
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -14,6 +16,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.LocalSleepDownMotionEnabled
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Compatibility Intents hand off to the one root host rather than adding another page stack. */
@@ -25,18 +29,25 @@ object RootDestinationRequests {
 val LocalRootDestination = staticCompositionLocalOf<(String) -> Unit> { RootDestinationRequests::open }
 
 @Composable
-internal fun RootDestinationPane(
-    selected: Boolean,
+internal fun <T> RootDestinationPane(
+    transition: Transition<T>,
+    destination: T,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val selected = transition.targetState == destination
+    val motionEnabled = LocalSleepDownMotionEnabled.current
+    val visibility = transition.animateFloat(
+        transitionSpec = { if (motionEnabled) tween(170) else snap() },
+        label = "root-destination-visibility"
+    ) { if (it == destination) 1f else 0f }
     var visited by rememberSaveable { mutableStateOf(selected) }
     if (selected) SideEffect { visited = true }
     if (!visited && !selected) return
-    val visibility = remember { Animatable(0f) }
-    LaunchedEffect(selected) { visibility.animateTo(if (selected) 1f else 0f, tween(240)) }
-    val draws = selected || visibility.value > .001f
+    val draws by remember(selected, visibility) {
+        derivedStateOf { selected || visibility.value > .001f }
+    }
     // A hidden retained page is not placed: alpha=0 alone still participates in hit testing.
-    Box(Modifier.fillMaxSize().layout { measurable, constraints ->
+    Box(Modifier.fillMaxSize().zIndex(if (selected) 1f else 0f).layout { measurable, constraints ->
         val child = measurable.measure(constraints)
         layout(child.width, child.height) { if (draws) child.placeRelative(0, 0) }
     }.graphicsLayer {

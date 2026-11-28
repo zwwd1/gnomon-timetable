@@ -9,7 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.AppIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -17,14 +17,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.xiaomanjun.sleepdownschedule.AppState
+import com.xiaomanjun.sleepdownschedule.ScheduleConfigEntity
+import cn.scvtc.campus.ScvtcLoginActivity
+import cn.scvtc.campus.ScvtcNativeBridge
+import cn.scvtc.campus.SyncStage
 import com.xiaomanjun.sleepdownschedule.app.ui.DockScrollPadding
 import com.xiaomanjun.sleepdownschedule.app.ui.detailContentTopPadding
 import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.*
@@ -37,10 +41,6 @@ import com.xiaomanjun.sleepdownschedule.feature.importing.shiguang.ShiguangWareh
 import com.xiaomanjun.sleepdownschedule.feature.importing.shiguang.describeAdapterRefresh
 import com.xiaomanjun.sleepdownschedule.feature.importing.toIntentKey
 import com.xiaomanjun.sleepdownschedule.feature.schedule.autorefresh.*
-import com.xiaomanjun.sleepdownschedule.glass.GlassBackdropDomain
-import com.xiaomanjun.sleepdownschedule.glass.glassBackdropProducer
-import com.xiaomanjun.sleepdownschedule.glass.rememberGlassLayerBackdrop
-import com.xiaomanjun.sleepdownschedule.app.ui.settingsPageBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,12 +66,12 @@ fun AutoRefreshScheduleSettingsScreen(
     val context = LocalContext.current
     val profile by AutoRefreshScheduleStore.observe(context).collectAsState()
     val login = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-    fun connect() = login.launch(android.content.Intent(context, cn.scvtc.campus.ScvtcLoginActivity::class.java))
+    fun connect() = login.launch(android.content.Intent(context, ScvtcLoginActivity::class.java))
     val schoolProfile = profile
-    if (schoolProfile != null && schoolProfile.schoolId == cn.scvtc.campus.ScvtcNativeBridge.SCHOOL) {
+    if (schoolProfile != null && schoolProfile.schoolId == ScvtcNativeBridge.SCHOOL) {
         AutoRefreshDashboardContent(state, backdrop, schoolProfile, true,
-            "川职官方接口 · 本机加密认证", onRetryCatalog = { connect() },
-            onManualRefresh = { connect() }, onReconnect = { connect() })
+            "川职官方接口 · 本机加密认证",
+            onManualRefresh = { refreshCampusSchedule(context) }, onReconnect = { connect() })
         return
     }
     if (schoolProfile == null) {
@@ -80,7 +80,7 @@ fun AutoRefreshScheduleSettingsScreen(
                 SettingsGroup(backdrop = backdrop, config = state.config) {
                     SettingsInfoRow("川职教务自动同步", "首次官方登录后，自动验证学生身份并读取课表。密码在本机加密保存；网络故障不会清空课程。")
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        SettingsActionButton("连接川职教务", backdrop, onClick = { connect() },
+                        SleepDownCapsuleButton("连接川职教务", onClick = { connect() },
                             modifier = Modifier.fillMaxWidth())
                     }
                 }
@@ -142,15 +142,15 @@ fun AutoRefreshScheduleSettingsScreen(
                     ?: saved.adapterName.removeSuffix("（纯接口试验）").removeSuffix("（纯接口实验）")
             ),
             onReconnect = {
-                savedAdapter?.let {
-                    authLauncher.launch(SwuUnifiedAuthActivity.intent(context, it, saved.scheduleId))
+                if (savedAdapter == null) retry++ else {
+                    authLauncher.launch(SwuUnifiedAuthActivity.intent(context, savedAdapter, saved.scheduleId))
                 }
             },
             reconnectAvailable = savedAdapter != null,
             onManualRefresh = {
-                savedAdapter?.let {
+                if (savedAdapter == null) retry++ else {
                     authLauncher.launch(android.content.Intent(context, com.xiaomanjun.sleepdownschedule.EduImportActivity::class.java)
-                        .putExtra("edu_adapter", it.toIntentKey())
+                        .putExtra("edu_adapter", savedAdapter.toIntentKey())
                         .putExtra(AutoRefreshWebSession.RestoreSessionExtra, true))
                 }
             },
@@ -158,8 +158,7 @@ fun AutoRefreshScheduleSettingsScreen(
                 catalogError != null -> catalogError!!
                 adapters == null -> "正在检查学校支持状态"
                 else -> "该入口已更新，请退出后重新选择学校"
-            },
-            onRetryCatalog = { retry++ }
+            }
         )
     } else if (adapters != null && catalogError == null) {
         EduSchoolPickerScreen(
@@ -176,11 +175,19 @@ fun AutoRefreshScheduleSettingsScreen(
             }
         )
     } else {
-        Box(Modifier.fillMaxSize().padding(top = detailContentTopPadding()), contentAlignment = Alignment.Center) {
-            if (catalogError == null) CircularProgressIndicator()
-            else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(catalogError!!)
-                SettingsActionButton("重新加载", backdrop, onClick = { retry++ })
+        SleepDownSecondaryPageList(detailContentTopPadding(), DockScrollPadding, Modifier.fillMaxSize()) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    val error = catalogError
+                    if (error == null) CircularProgressIndicator() else {
+                        Text(error)
+                        SleepDownCapsuleButton("重新加载", onClick = { retry++ })
+                    }
+                }
             }
         }
     }
@@ -217,8 +224,7 @@ private fun AutoRefreshDashboardContent(
     profile: AutoRefreshScheduleProfile,
     reconnectAvailable: Boolean,
     connectionStatus: String,
-    onRetryCatalog: () -> Unit,
-    onManualRefresh: () -> Unit,
+    onManualRefresh: suspend () -> Unit,
     onReconnect: () -> Unit
 ) {
     val context = LocalContext.current
@@ -227,80 +233,50 @@ private fun AutoRefreshDashboardContent(
     var message by remember(profile.lastResult) { mutableStateOf(profile.lastResult) }
     var refreshResultMessage by remember { mutableStateOf<String?>(null) }
     var showLogout by remember { mutableStateOf(false) }
-    var cropUri by rememberSaveable { mutableStateOf<String?>(null) }
-    var cropVisible by rememberSaveable { mutableStateOf(false) }
-    var avatar by remember(profile.avatarPath) { mutableStateOf<Bitmap?>(null) }
+    val native = profile.schoolId == ScvtcNativeBridge.SCHOOL
+    val campusSync = if (native) rememberCampusScheduleSync(profile) else null
+    val busy = refreshing || campusSync?.busy == true
     val foreground = sleepDownPanelForegroundColor(state.config)
-    val pageColor = settingsPageBackground(state.config)
-    // Same producer / sibling consumer arrangement as the notification settings floating action.
-    val contentBackdrop = rememberGlassLayerBackdrop(GlassBackdropDomain.Content, "auto-refresh-settings-body") {
-        drawRect(pageColor)
-        drawContent()
-    }
-    LaunchedEffect(profile.avatarPath) {
-        avatar = profile.avatarPath?.let { path ->
-            withContext(Dispatchers.IO) {
-                loadWallpaperSource(context.applicationContext, Uri.fromFile(File(path)), 512).bitmap
-            }
-        }
-    }
-    val avatarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            cropUri = uri.toString()
-            cropVisible = true
-        }
-    }
     fun updateProfile(transform: (AutoRefreshScheduleProfile) -> AutoRefreshScheduleProfile) {
         runCatching {
             val updated = AutoRefreshScheduleStore.update(context, transform)
             AutoRefreshScheduleWorker.updateSchedule(context, updated)
         }.onFailure { message = "设置保存失败，请重试" }
     }
-    val lastRefresh = remember(profile.lastRefreshAt) {
-        if (profile.lastRefreshAt <= 0) "尚未刷新"
-        else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(profile.lastRefreshAt))
+    val lastSuccess = maxOf(profile.lastRefreshAt, campusSync?.lastSuccess ?: 0L)
+    val lastRefresh = remember(lastSuccess) {
+        if (lastSuccess <= 0) "尚未刷新"
+        else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(lastSuccess))
     }
     Box(Modifier.fillMaxSize()) {
         SleepDownSecondaryPageList(
             contentTopPadding = detailContentTopPadding() + 12.dp,
             contentBottomPadding = DockScrollPadding,
-            modifier = Modifier.fillMaxSize().glassBackdropProducer(contentBackdrop)
+            modifier = Modifier.fillMaxSize()
         ) {
             item(key = "profile") {
                 SettingsGroup(backdrop, state.config, Modifier.fillMaxWidth()) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            Modifier.size(92.dp).clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center
+                    EditableCampusAvatar(profile, state.config, backdrop) { avatar, editAvatar ->
+                        Column(
+                            Modifier.fillMaxWidth().padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            val image = avatar
-                            if (image != null) Image(
-                                image.asImageBitmap(), "个人头像", Modifier.fillMaxSize(), contentScale = ContentScale.Crop
-                            ) else Icon(
-                                MiuixIcons.ContactsCircle, "默认头像", Modifier.size(54.dp),
-                                tint = MaterialTheme.colorScheme.primary
+                            CampusAvatarImage(avatar, Modifier.size(92.dp), iconSize = 54.dp)
+                            Text(profile.schoolName, style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold, color = foreground)
+                            Text(
+                                if (profile.sessionOnly) "教务账号 · 登录态已保留"
+                                else if (profile.username.isBlank()) "教务账号 · 已连接"
+                                else "教务账号 · ${maskAccount(profile.username)}",
+                                style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = 0.62f)
+                            )
+                            SleepDownCapsuleButton(
+                                label = "编辑头像",
+                                onClick = editAvatar,
+                                style = SleepDownActionStyle.Secondary
                             )
                         }
-                        Text(profile.schoolName, style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold, color = foreground)
-                        Text(
-                            if (profile.sessionOnly) "教务账号 · 登录态已保留"
-                            else if (profile.username.isBlank()) "教务账号 · 已连接"
-                            else "教务账号 · ${maskAccount(profile.username)}",
-                            style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = 0.62f)
-                        )
-                        DialogLiquidButton(
-                            backdrop = backdrop,
-                            label = "编辑头像",
-                            onClick = { avatarLauncher.launch("image/*") },
-                            modifier = Modifier.widthIn(min = 96.dp).height(32.dp),
-                            monochromeNeutral = true
-                        )
                     }
                     SettingsDivider()
                     SettingsInfoRow("教务系统", profile.adapterName)
@@ -328,26 +304,45 @@ private fun AutoRefreshDashboardContent(
                             }
                         )
                         SettingsDivider()
-                        SettingsInfoRow("最近刷新", lastRefresh)
-                        Text(message, color = foreground.copy(alpha = 0.65f),
+                        SettingsInfoRow("最近成功刷新", lastRefresh)
+                        Text(
+                            when {
+                                campusSync?.busy == true -> campusSync.message
+                                refreshing -> "正在刷新课表…"
+                                else -> campusSync?.message ?: message
+                            },
+                            color = foreground.copy(alpha = 0.65f),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                            SettingsActionButton(
-                                if (profile.sessionOnly) "打开教务手动刷新"
-                                else if (refreshing) "正在刷新…" else "立即刷新课表",
-                                backdrop,
+                            SleepDownCapsuleButton(
+                                label = when {
+                                    busy -> "正在刷新…"
+                                    profile.sessionOnly -> "打开教务手动刷新"
+                                    campusSync?.stage == SyncStage.SUCCESS -> "已刷新 · 再次刷新"
+                                    else -> "立即刷新课表"
+                                },
+                                state = when {
+                                    busy -> SleepDownActionState.Busy
+                                    campusSync?.stage == SyncStage.SUCCESS -> SleepDownActionState.Done
+                                    else -> SleepDownActionState.Ready
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
-                                    if (profile.sessionOnly) {
-                                        if (reconnectAvailable) onManualRefresh() else onRetryCatalog()
-                                    } else if (!refreshing) scope.launch {
+                                    if (!busy && !refreshing) {
                                         refreshing = true
-                                        try {
-                                            message = AutoRefreshScheduleCoordinator.refreshSaved(context).message
-                                            refreshResultMessage = message
-                                        } finally {
-                                            refreshing = false
+                                        scope.launch {
+                                            try {
+                                                when {
+                                                    native || profile.sessionOnly -> onManualRefresh()
+                                                    else -> {
+                                                        message = AutoRefreshScheduleCoordinator.refreshSaved(context).message
+                                                        refreshResultMessage = message
+                                                    }
+                                                }
+                                            } finally {
+                                                refreshing = false
+                                            }
                                         }
                                     }
                                 }
@@ -359,13 +354,14 @@ private fun AutoRefreshDashboardContent(
             item(key = "connection") {
                 GlassPreferenceSection("登录与连接") {
                     SettingsGroup(backdrop, state.config, Modifier.fillMaxWidth()) {
-                        SettingsNavigationRow(
+                        SleepDownPreferenceRow(
                             title = "重新登录",
-                            subtitle = if (reconnectAvailable) "会话失效时，打开学校登录页重新连接" else connectionStatus,
-                            onClick = { if (!refreshing) { if (reconnectAvailable) onReconnect() else onRetryCatalog() } }
+                            summary = if (reconnectAvailable) "会话失效时，打开学校登录页重新连接" else connectionStatus,
+                            tail = SleepDownRowTail.Arrow(onClick = onReconnect),
+                            enabled = !busy
                         )
                         SettingsDivider()
-                        SettingsInfoRow("校园网络", if (profile.schoolId == cn.scvtc.campus.ScvtcNativeBridge.SCHOOL)
+                        SettingsInfoRow("校园网络", if (native)
                             "联网后自动验证身份、恢复会话并继续同步；只有学校要求补充验证时才需打开官方页面。网络故障保留课表。"
                             else "部分学校需要校园网或校园 VPN，自动刷新时也需要保持连接。会话失效后请重新登录。")
                     }
@@ -373,35 +369,15 @@ private fun AutoRefreshDashboardContent(
             }
             item(key = "disconnect") {
                 Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                    SettingsActionButton(
-                        "退出登录", backdrop, destructive = true,
-                        onClick = { if (!refreshing) showLogout = true },
+                    SleepDownCapsuleButton(
+                        "退出登录", style = SleepDownActionStyle.Warning,
+                        enabled = !busy,
+                        onClick = { showLogout = true },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
         }
-    }
-    cropUri?.let { uri ->
-        AutoRefreshAvatarCropDialog(
-            uri = Uri.parse(uri), show = cropVisible, config = state.config, backdrop = backdrop,
-            onDismiss = { cropVisible = false },
-            onDismissFinished = { cropUri = null },
-            onSaved = { path ->
-                val oldPath = profile.avatarPath
-                try {
-                    checkNotNull(AutoRefreshScheduleStore.update(context) {
-                        check(it.schoolId == profile.schoolId && it.adapterId == profile.adapterId && it.scheduleId == profile.scheduleId)
-                        it.copy(avatarPath = path)
-                    })
-                    deleteStoredAvatar(context.filesDir, oldPath)
-                    cropVisible = false
-                } catch (_: Exception) {
-                    deleteStoredAvatar(context.filesDir, path)
-                    throw IllegalStateException("头像保存失败，请重试")
-                }
-            }
-        )
     }
     if (showLogout) LiquidAlertDialog(
         title = "退出自动刷新登录？",
@@ -433,7 +409,74 @@ private fun AutoRefreshDashboardContent(
     }
 }
 
-private fun maskAccount(value: String): String = when {
+@Composable
+internal fun EditableCampusAvatar(
+    profile: AutoRefreshScheduleProfile,
+    config: ScheduleConfigEntity,
+    backdrop: Backdrop?,
+    content: @Composable (Bitmap?, () -> Unit) -> Unit
+) {
+    val context = LocalContext.current
+    var cropUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var cropVisible by rememberSaveable { mutableStateOf(false) }
+    var avatar by remember(profile.avatarPath) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(profile.avatarPath) {
+        avatar = profile.avatarPath?.let { path ->
+            withContext(Dispatchers.IO) {
+                loadWallpaperSource(context.applicationContext, Uri.fromFile(File(path)), 512).bitmap
+            }
+        }
+    }
+    val avatarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            cropUri = uri.toString()
+            cropVisible = true
+        }
+    }
+    content(avatar) { avatarLauncher.launch("image/*") }
+    cropUri?.let { uri ->
+        AutoRefreshAvatarCropDialog(
+            uri = Uri.parse(uri), show = cropVisible, config = config, backdrop = backdrop,
+            onDismiss = { cropVisible = false },
+            onDismissFinished = { cropUri = null },
+            onSaved = { path ->
+                val oldPath = profile.avatarPath
+                try {
+                    checkNotNull(AutoRefreshScheduleStore.update(context) {
+                        check(it.schoolId == profile.schoolId && it.adapterId == profile.adapterId &&
+                            it.scheduleId == profile.scheduleId && it.username == profile.username)
+                        it.copy(avatarPath = path)
+                    })
+                    deleteStoredAvatar(context.filesDir, oldPath)
+                    cropVisible = false
+                } catch (_: Exception) {
+                    deleteStoredAvatar(context.filesDir, path)
+                    throw IllegalStateException("头像保存失败，请重试")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+internal fun CampusAvatarImage(
+    avatar: Bitmap?,
+    modifier: Modifier,
+    iconSize: Dp
+) {
+    Box(
+        modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (avatar != null) {
+            Image(avatar.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Icon(MiuixIcons.ContactsCircle, null, Modifier.size(iconSize), tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+internal fun maskAccount(value: String): String = when {
     value.length <= 2 -> "••"
     value.length <= 5 -> value.take(1) + "••" + value.takeLast(1)
     else -> value.take(2) + "••••" + value.takeLast(2)

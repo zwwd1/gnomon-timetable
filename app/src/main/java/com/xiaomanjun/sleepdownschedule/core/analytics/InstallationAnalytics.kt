@@ -10,10 +10,10 @@ import androidx.core.content.edit
 import java.time.LocalDate
 import java.util.UUID
 
-internal class InstallationAnalytics(context: Context) {
+internal class InstallationAnalytics(context: Context, apiBaseUrl: String) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PrefName, Context.MODE_PRIVATE)
-    private val client = RemoteConfigClient()
+    private val client = RemoteConfigClient(apiBaseUrl)
 
     fun sync() {
         val installationId = installationId()

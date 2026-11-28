@@ -1,15 +1,23 @@
 package com.xiaomanjun.sleepdownschedule.feature.update
 
+import com.xiaomanjun.sleepdownschedule.app.ui.SettingsUpdateDialog
+import com.xiaomanjun.sleepdownschedule.feature.settings.resolveUpdateCheckUiOutcome
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.SocketTimeoutException
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
 
 class GiteeAppUpdaterTest {
-    private val feed = listOf(buildJsonObject { put("tag_name", "v1.2.20") })
+    private val feed = listOf(buildJsonObject {
+        put("tag_name", "v1.2.20")
+        put("html_url", "https://github.com/zwwd1/gnomon-timetable/releases/tag/v1.2.20")
+    })
 
     @Test
     fun successfulCheckUsesFifteenMinuteForegroundWindow() {
@@ -133,33 +141,186 @@ class GiteeAppUpdaterTest {
         GiteeReleaseInfo(tag, tag, "", "app.apk", "https://example.test/app.apk", "", prerelease)
 
     @Test
-    fun channelsFilterBothReleaseFlagAndBetaNameAndIgnoreListOrder() {
+    fun singleChannelPicksHighestNumericVersionRegardlessOfReleaseFlagOrStage() {
+        val experimental = release("v1.5.0-experimental3", prerelease = true)
+        val beta = release("1.4.4_beta1", prerelease = false)
         val stable = release("1.4.3")
-        val nextBeta = release("1.4.4_beta1")
-        val flagged = release("1.5.0", prerelease = true)
-        val releases = listOf(nextBeta, release("1.4.2"), flagged, stable)
-        assertEquals(stable, GiteeAppUpdater.selectRelease(releases, false))
-        assertEquals(flagged, GiteeAppUpdater.selectRelease(releases, true))
-        assertEquals(nextBeta, GiteeAppUpdater.selectRelease(listOf(nextBeta, stable), true))
+        val releases = listOf(beta, experimental, stable)
+        assertEquals(experimental, GiteeAppUpdater.selectRelease(releases))
+        assertEquals(experimental, GiteeAppUpdater.selectRelease(releases.reversed()))
+        assertEquals(beta, GiteeAppUpdater.selectRelease(listOf(stable, beta)))
     }
 
     @Test
-    fun stableStillWinsAtSameVersionWhenBetaChannelIsEnabled() {
-        val stable = release("1.4.3")
-        assertEquals(stable, GiteeAppUpdater.selectRelease(listOf(stable, release("1.4.3_beta20", true)), true))
+    fun selectsEachStageInOrderForTheSameNumericVersion() {
+        val ordered = listOf("exp99", "alpha99", "beta99", "preview99", "rc99")
+            .map { release("v1.4.3-$it", prerelease = true) } + release("v1.4.3")
+        ordered.zipWithNext().forEach { (earlier, later) ->
+            assertTrue(GiteeAppUpdater.isVersionNewer(later.tagName, earlier.tagName))
+            assertFalse(GiteeAppUpdater.isVersionNewer(earlier.tagName, later.tagName))
+            assertEquals(later, GiteeAppUpdater.selectRelease(listOf(later, earlier)))
+        }
     }
 
     @Test
-    fun beta8UpgradesBeta7WithoutSelectingExperimentalReleases() {
-        val beta8 = release("v1.2.6_beta8", true)
-        val stable = release("v1.2.5")
-        val releases = listOf(release("v1.2.6-exp3", true), release("v1.3.0-exp3"),
-            release("v1.2.6_beta7", true), stable, beta8)
-        assertEquals(beta8, GiteeAppUpdater.selectRelease(releases, true))
-        assertEquals(stable, GiteeAppUpdater.selectRelease(releases, false))
-        assertTrue(GiteeAppUpdater.isVersionNewer(beta8.tagName, "1.2.6_beta7"))
-        assertFalse(GiteeAppUpdater.isVersionNewer("1.2.6_beta7", beta8.tagName))
-        assertTrue(GiteeAppUpdater.isVersionNewer("1.2.6-exp3", "1.2.6-exp2"))
+    fun nonVersionTagsAreSkippedEvenWhenMixedWithValidReleases() {
+        val invalid = listOf("", "nightly", "beta77", "build-2026", "v99999999999999.0")
+            .map { release(it) }
+        val latest = release("v1.2.23-rc1", prerelease = true)
+        assertEquals(latest, GiteeAppUpdater.selectRelease(invalid + release("v1.2.22") + latest))
+        assertNull(GiteeAppUpdater.selectRelease(invalid))
+        assertFalse(GiteeAppUpdater.isVersionNewer("nightly", "1.2.22"))
+    }
+
+    @Test
+    fun publishedFeedKeepsPrereleasesAndSkipsDraftAndMissingTag() {
+        val releases = listOf(
+            buildJsonObject {},
+            buildJsonObject { put("tag_name", "v9.0.0"); put("draft", true) },
+            buildJsonObject {
+                put("tag_name", "v1.2.23-preview2")
+                put("html_url", "https://github.com/zwwd1/gnomon-timetable/releases/tag/v1.2.23-preview2")
+                put("prerelease", true)
+            }
+        )
+        val latest = GiteeAppUpdater.selectPublishedRelease(releases)
+        assertEquals("v1.2.23-preview2", latest?.tagName)
+        assertTrue(latest?.prerelease == true)
+    }
+
+    @Test
+    fun upToDateShowsLocalVersionWithoutDialogOrOlderDownload() {
+        val remote = release("v1.2.21")
+        val outcome = resolveUpdateCheckUiOutcome(GiteeUpdateCheckResult.UpToDate(remote), "1.2.22")
+        assertNull(outcome.latest)
+        assertNull(outcome.dialog)
+        assertEquals("当前已是最新版本（1.2.22）", outcome.message)
+    }
+
+    @Test
+    fun updateAvailableShowsTheNewReleaseAndDownloadDialog() {
+        val release = release("v1.2.23-beta1", prerelease = true)
+        val outcome = resolveUpdateCheckUiOutcome(GiteeUpdateCheckResult.UpdateAvailable(release), "1.2.22")
+        assertEquals(release, outcome.latest)
+        assertEquals(SettingsUpdateDialog.Available(release, mandatory = false), outcome.dialog)
+        assertEquals("发现新版本 v1.2.23-beta1", outcome.message)
+    }
+
+    @Test
+    fun updateWithoutApkShowsReleaseAndNoApkDialog() {
+        val release = release("v1.2.23").copy(apkName = null, apkUrl = null)
+        val outcome = resolveUpdateCheckUiOutcome(GiteeUpdateCheckResult.UpdateAvailable(release), "1.2.22")
+        assertEquals(release, outcome.latest)
+        assertEquals(SettingsUpdateDialog.NoApk(release, mandatory = false), outcome.dialog)
+    }
+
+    @Test
+    fun mandatoryReleaseMetadataParsesMarkersAndMinimumSupportedVersion() {
+        val parsed = parseReleaseMandatoryMetadata(
+            rawNotes = "<!-- force-update --><!-- min-version:1.2.23 -->\n• 修复壁纸液态玻璃与性能问题"
+        )
+        assertTrue(parsed.mandatory)
+        assertEquals("1.2.23", parsed.minSupportedVersion)
+        assertEquals("• 修复壁纸液态玻璃与性能问题", parsed.cleanNotes)
+
+        val mandatoryRelease = release("v1.2.24").copy(mandatory = true)
+        assertTrue(GiteeAppUpdater.isMandatoryUpdate(mandatoryRelease, "1.2.23"))
+        assertFalse(GiteeAppUpdater.isMandatoryUpdate(mandatoryRelease, "1.2.24"))
+
+        val flooredRelease = release("v1.2.25").copy(minSupportedVersion = "1.2.23")
+        assertTrue(GiteeAppUpdater.isMandatoryUpdate(flooredRelease, "1.2.22"))
+        assertFalse(GiteeAppUpdater.isMandatoryUpdate(flooredRelease, "1.2.23"))
+        assertFalse(GiteeAppUpdater.isMandatoryUpdate(flooredRelease, "1.2.25"))
+    }
+
+    @Test
+    fun publishedJsonParsesForceUpdateAndMinVersionFields() {
+        val obj = buildJsonObject {
+            put("tag_name", "v1.2.24")
+            put("name", "v1.2.24")
+            put("html_url", "https://github.com/zwwd1/gnomon-timetable/releases/tag/v1.2.24")
+            put("body", "• 修复问题")
+            put("mandatory", true)
+            put("min_supported_version", "1.2.23")
+        }
+        val latest = GiteeAppUpdater.selectPublishedRelease(listOf(obj))
+        assertEquals("v1.2.24", latest?.tagName)
+        assertTrue(latest?.mandatory == true)
+        assertEquals("1.2.23", latest?.minSupportedVersion)
+        val outcome = resolveUpdateCheckUiOutcome(GiteeUpdateCheckResult.UpdateAvailable(latest!!), "1.2.22")
+        assertEquals(SettingsUpdateDialog.NoApk(latest, mandatory = true), outcome.dialog)
+        assertEquals("发现重要更新 v1.2.24", outcome.message)
+    }
+
+    @Test
+    fun optionalReleaseStillEnforcesThePreviousMinimum() {
+        val mandatory = buildJsonObject {
+            put("tag_name", "v1.2.23")
+            put("html_url", "https://github.com/zwwd1/gnomon-timetable/releases/tag/v1.2.23")
+            put("mandatory", true)
+        }
+        val optional = buildJsonObject {
+            put("tag_name", "v1.2.24")
+            put("html_url", "https://github.com/zwwd1/gnomon-timetable/releases/tag/v1.2.24")
+            put("mandatory", false)
+            put("minSupportedVersion", "1.2.22")
+            put("body", "<!-- force-update -->\n• 普通更新")
+        }
+        val latest = checkNotNull(GiteeAppUpdater.selectPublishedRelease(listOf(optional, mandatory)))
+        assertFalse(latest.mandatory)
+        assertEquals("• 普通更新", latest.notes)
+        assertEquals("v1.2.23", latest.minSupportedVersion)
+        assertTrue(GiteeAppUpdater.isMandatoryUpdate(latest, "1.2.22"))
+        assertFalse(GiteeAppUpdater.isMandatoryUpdate(latest, "1.2.23"))
+    }
+
+    @Test
+    fun componentOnlyReleaseCannotBecomeTheAppUpdateOrSetItsMinimum() {
+        val app = feed.single()
+        val component = buildJsonObject {
+            put("tag_name", "v6.0.18")
+            put("mandatory", true)
+            put("assets", buildJsonArray {
+                add(buildJsonObject {
+                    put("name", "Component.apk")
+                    put("browser_download_url", "https://example.test/coloros-course-component.apk")
+                })
+            })
+        }
+        val latest = GiteeAppUpdater.selectPublishedRelease(listOf(component, app))
+        assertEquals("v1.2.20", latest?.tagName)
+        assertNull(latest?.minSupportedVersion)
+    }
+
+    @Test fun concurrentDownloadRejectsSecondReleaseWithoutOverwritingActiveState() {
+        val first = release("v1.2.23")
+        val second = release("v1.2.24")
+        var secondLaunched = false
+        try {
+            assertTrue(GiteeAppUpdater.startDownloadService(first) {}.isSuccess)
+            val secondResult = GiteeAppUpdater.startDownloadService(second) { secondLaunched = true }
+            assertTrue(secondResult.isFailure)
+            assertFalse(secondLaunched)
+            val active = GiteeAppUpdater.downloadState.value as? UpdateDownloadState.Downloading
+            assertEquals("v1.2.23", active?.releaseTag)
+        } finally {
+            GiteeAppUpdater.publishDownloadState(UpdateDownloadState.Idle)
+        }
+    }
+
+    @Test fun startDownloadServiceMarksFailedWhenServiceLaunchThrows() {
+        val target = release("v1.2.25")
+        try {
+            val result = GiteeAppUpdater.startDownloadService(target) {
+                throw IllegalStateException("background start blocked")
+            }
+            assertTrue(result.isFailure)
+            val failed = GiteeAppUpdater.downloadState.value as? UpdateDownloadState.Failed
+            assertEquals("v1.2.25", failed?.releaseTag)
+            assertTrue(failed?.message?.isNotBlank() == true)
+        } finally {
+            GiteeAppUpdater.publishDownloadState(UpdateDownloadState.Idle)
+        }
     }
 
 }

@@ -1,5 +1,9 @@
 package com.xiaomanjun.sleepdownschedule.feature.home.day
 
+import com.xiaomanjun.sleepdownschedule.feature.schedule.autorefresh.AutoRefreshScheduleStore
+import com.xiaomanjun.sleepdownschedule.feature.settings.refreshCampusSchedule
+import com.xiaomanjun.sleepdownschedule.feature.settings.rememberCampusScheduleSync
+
 import cn.scvtc.campus.motion.coursePressFeedback
 
 import com.xiaomanjun.sleepdownschedule.feature.agent.excludeHomeAssistantPull
@@ -183,7 +187,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.AppIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
@@ -401,7 +405,7 @@ internal fun sampleVisibleWallpaperColors(
     return samples
 }
 
-internal fun homeStatusBarWallpaperLuminance(context: HomeReadabilityContext): Float? {
+internal fun homeStatusBarWallpaperLuminance(context: HomeReadabilityContext, heightPx: Float): Float? {
     val root = context.rootSize
     if (root.width <= 0 || root.height <= 0) return null
     // Status-bar appearance is global, so sample both icon clusters across the complete top strip.
@@ -413,7 +417,7 @@ internal fun homeStatusBarWallpaperLuminance(context: HomeReadabilityContext): F
             left = 0f,
             top = 0f,
             right = root.width.toFloat(),
-            bottom = (root.height * 0.06f).coerceAtLeast(1f)
+            bottom = heightPx
         ),
         columns = 9,
         rows = 3
@@ -528,17 +532,14 @@ fun HomeDateTitle(
     afterScheduleTerm: Boolean,
     showReturnToCurrentWeekHint: Boolean,
     showWeather: Boolean = false,
+    statusContent: (@Composable () -> Unit)? = null,
     onReturnCurrent: () -> Unit
 ) {
     val color = homeForegroundColor(state.config)
     val interactionSource = remember { MutableInteractionSource() }
-    val sync by cn.scvtc.campus.CampusSyncStatus.state.collectAsState()
-    val syncContext=androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(Unit) {
-        com.xiaomanjun.sleepdownschedule.feature.schedule.autorefresh.AutoRefreshScheduleStore.load(syncContext)?.let {
-            cn.scvtc.campus.CampusSyncStatus.restore(syncContext,it.username,previousSuccess=it.lastRefreshAt)
-        }
-    }
+    val syncContext = androidx.compose.ui.platform.LocalContext.current
+    val profile by AutoRefreshScheduleStore.observe(syncContext).collectAsState()
+    val sync = rememberCampusScheduleSync(profile)
     Row(
         modifier = Modifier
             .excludeHomeAssistantPull()
@@ -547,11 +548,12 @@ fun HomeDateTitle(
     ) {
     Column(Modifier.weight(1f,fill=false),verticalArrangement=Arrangement.Center){
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            statusContent?.invoke()
             HomeReadableText(
                 when {
                     beforeScheduleTerm -> "当前暂未开学"
                     afterScheduleTerm -> "学期已结束"
-                    showReturnToCurrentWeekHint -> "点击此处回到本周"
+                    showReturnToCurrentWeekHint -> "回到本周"
                     else -> "第${displayWeek}周"
                 },
                 style = MaterialTheme.typography.labelMedium.copy(
@@ -590,15 +592,12 @@ fun HomeDateTitle(
             color=color.copy(alpha=0.72f),maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis,
             modifier=Modifier.clickable {
                 if(!sync.busy) {
-                    val profile=com.xiaomanjun.sleepdownschedule.feature.schedule.autorefresh.AutoRefreshScheduleStore.load(syncContext)
-                    if(profile?.schoolId==cn.scvtc.campus.ScvtcNativeBridge.SCHOOL)
-                        (syncContext.applicationContext as com.xiaomanjun.sleepdownschedule.CourseScheduleApp).applicationScope.launch{cn.scvtc.campus.ScvtcNativeBridge.sync(syncContext,profile.username)}
-                    else syncContext.startActivity(android.content.Intent(syncContext,cn.scvtc.campus.ScvtcLoginActivity::class.java))
+                    (syncContext.applicationContext as com.xiaomanjun.sleepdownschedule.CourseScheduleApp)
+                        .applicationScope.launch { refreshCampusSchedule(syncContext) }
                 }
             }
         )
     }
-    cn.scvtc.campus.CampusCompanionSlot(reduceMotion=!android.animation.ValueAnimator.areAnimatorsEnabled(),working=sync.busy)
     }
 }
 
@@ -1089,21 +1088,19 @@ internal fun WallpaperToneOverlay(
         Modifier
             .fillMaxSize()
             .drawBehind {
-                val brightness = (previewState?.wallpaperBrightness ?: config.wallpaperBrightness)
-                    .coerceIn(0.35f, 1f)
-                val totalDim = (1f - brightness).coerceIn(0f, 0.65f)
-                val samplingDim = wallpaperGlassSamplingDim(brightness)
                 // The sampling tone is already inside backgroundBackdrop. Apply only the
                 // mathematically exact remainder here so the visible wallpaper still reaches the
                 // user's requested brightness instead of being darkened twice.
-                val dim = if (samplingDim >= 0.999f) {
-                    0f
-                } else {
-                    ((totalDim - samplingDim) / (1f - samplingDim)).coerceIn(0f, 0.65f)
-                }
+                val dim = wallpaperDisplayRemainderDim(previewState?.wallpaperBrightness ?: config.wallpaperBrightness)
                 if (dim > 0f) drawRect(ComposeColor.Black.copy(alpha = dim))
             }
     )
+}
+
+internal fun wallpaperDisplayRemainderDim(brightness: Float): Float {
+    val totalDim = 1f - brightness.coerceIn(0.35f, 1f)
+    val samplingDim = wallpaperGlassSamplingDim(brightness)
+    return (totalDim - samplingDim) / (1f - samplingDim)
 }
 
 internal fun wallpaperGlassSamplingDim(brightness: Float): Float {
@@ -1754,7 +1751,7 @@ internal fun DayScheduleScreen(
                 (specialBell?.index ?: currentPeriod?.periodIndex)?.let { periodIndex ->
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth().homeSwitchGroup(),
+                            .fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
                         DayStatusGlassPill(
@@ -1768,7 +1765,7 @@ internal fun DayScheduleScreen(
             }
             val agentContent: @Composable () -> Unit = {
                 if (isToday && abs(page - pagerState.currentPage) <= 1) {
-                    Box(Modifier.homeSwitchGroup()) {
+                    Box {
                     TodayAgentHost(
                         state = agentState,
                         date = targetDate,
@@ -1844,8 +1841,7 @@ internal fun DayScheduleScreen(
             }
             val courseList: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
                 if (dayCourses.isEmpty()) item(key = "primary-empty-$targetDate") {
-                    HomeReadableText(if (isToday) "今天没有课程" else "这一天没有课程", color = textColor,
-                        modifier = Modifier.homeSwitchGroup())
+                    HomeReadableText(if (isToday) "今天没有课程" else "这一天没有课程", color = textColor)
                 }
                 groupedDayCourses.forEach { (part, coursesInPart) ->
                     item(key = "primary-day-part-$targetDate-${part?.name ?: "OTHER"}") {
@@ -1891,8 +1887,7 @@ internal fun DayScheduleScreen(
                     }
                     if (secondaryCourses.isEmpty()) {
                         item(key = "secondary-empty-$visibleDate") {
-                            HomeReadableText("第二天没有课程", color = textColor.copy(alpha = 0.82f),
-                                modifier = Modifier.homeSwitchGroup())
+                            HomeReadableText("第二天没有课程", color = textColor.copy(alpha = 0.82f))
                         }
                     }
                     groupedSecondaryCourses.forEach { (part, coursesInPart) ->
@@ -2071,8 +2066,7 @@ private fun DayDateSectionHeader(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 2.dp)
-            .homeSwitchGroup(),
+            .padding(top = 8.dp, bottom = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         DayStatusGlassPill(
@@ -2095,7 +2089,7 @@ private fun DayPartHeader(
         val end = courses.mapNotNull { courseEndTime(it, periods) }.maxOrNull()
         if (start != null && end != null) "$start–$end" else null
     }
-    SleepDownTimeSectionDivider(modifier = Modifier.homeSwitchGroup(), textColor = textColor, label = {
+    SleepDownTimeSectionDivider(textColor = textColor, label = {
         HomeReadableText(
             text = dayPartLabel(part),
             style = MaterialTheme.typography.titleSmall,
@@ -2142,7 +2136,7 @@ fun DayTimelineCourse(course: CourseEntity, currentWeek: Int, periods: List<Peri
     val subdued = muted || completed
     val pageForeground = homeForegroundColor(config)
     val foreground = dayCourseTextColor(config, course, pageForeground, subdued)
-    Column(modifier = Modifier.homeSwitchGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         CourseGlassCard(
             backdrop = backdrop,
             config = config,

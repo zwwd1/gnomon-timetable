@@ -3,6 +3,7 @@
 package com.kyant.backdrop.catalog.utils
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.runtime.snapshotFlow
@@ -32,8 +33,10 @@ class DampedDragAnimation(
 ) {
 
     var responseFactor: Float = 1f
+    var motionEnabled: Boolean = true
+    var positionAnimation: ((Float) -> FiniteAnimationSpec<Float>)? = null
     private val valueAnimationSpec get() =
-        spring(1f, 1000f * responseFactor, visibilityThreshold)
+        positionAnimation?.invoke(responseFactor) ?: spring(1f, 1000f * responseFactor, visibilityThreshold)
     private val velocityAnimationSpec =
         spring(0.5f, 300f, visibilityThreshold * 10f)
     private val pressProgressAnimationSpec =
@@ -86,6 +89,7 @@ class DampedDragAnimation(
     }
 
     fun press() {
+        if (!motionEnabled) return
         velocityTracker.resetTracking()
         animationScope.launch {
             launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
@@ -95,6 +99,7 @@ class DampedDragAnimation(
     }
 
     fun release() {
+        if (!motionEnabled) return
         animationScope.launch {
             awaitFrame()
             if (value != targetValue) {
@@ -112,13 +117,22 @@ class DampedDragAnimation(
     fun updateValue(value: Float) {
         val targetValue = value.coerceIn(valueRange)
         animationScope.launch {
-            launch { valueAnimation.animateTo(targetValue, valueAnimationSpec) { updateVelocity() } }
+            if (motionEnabled) valueAnimation.animateTo(targetValue, valueAnimationSpec) { updateVelocity() }
+            else valueAnimation.snapTo(targetValue)
         }
     }
 
     fun animateToValue(value: Float) {
         animationScope.launch {
             mutatorMutex.mutate {
+                if (!motionEnabled) {
+                    valueAnimation.snapTo(value.coerceIn(valueRange))
+                    pressProgressAnimation.snapTo(0f)
+                    scaleXAnimation.snapTo(initialScale)
+                    scaleYAnimation.snapTo(initialScale)
+                    velocityAnimation.snapTo(0f)
+                    return@mutate
+                }
                 press()
                 val targetValue = value.coerceIn(valueRange)
                 launch { valueAnimation.animateTo(targetValue, valueAnimationSpec) }
