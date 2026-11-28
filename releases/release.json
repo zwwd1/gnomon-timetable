@@ -1,67 +1,49 @@
 {
   "repository": "zwwd1/gnomon-timetable",
-  "version": "1.2.21",
+  "version": "1.2.23",
   "name": "Gnomon 课程表",
-  "sourceCommit": "eba68338abc2ace93f3cf560f2c880cda14c975c",
+  "sourceCommit": "bb278c4dd728e1d68ae978e2562b21a4ecd3b780",
   "artifact": {
-    "file": "Gnomon-Timetable-1.2.21.apk",
+    "file": "Gnomon-Timetable-1.2.23.apk",
     "packageName": "cn.scvtc.campus.preview",
-    "versionCode": 34,
+    "versionCode": 36,
     "certificateSha256": "5cab58b4d47d14e66143be594d3a4eebb5624be7e8f6a15354126bdab47343b3",
-    "size": 15160253,
-    "sha256": "d0c36b2a2d8ea95f620a6b95f6a319524bc27e983b00e39531356c97654fc86d",
+    "size": 10271056,
+    "sha256": "77364754f84163b44bd864da69a2fdb4bcc509a656a1d5fefcd2d142f096ebe6",
     "abi": "universal"
   },
   "parts": [
     {
       "offset": 0,
       "size": 2097152,
-      "sha256": "f5d8520362a8ec68271803d51d8d1539bfdeffe4372195134bebffb60f023331",
-      "blob": "fee7af96592f2b2c81c567716940feb92d9928d8"
+      "sha256": "4106ac7c1072421f67349ece3dcc1089ac96800a54df9538a344e51f6d5b0eff",
+      "blob": "4b7d8ee9787efd774b1e6eebe1f95576ef14e353"
     },
     {
       "offset": 2097152,
       "size": 2097152,
-      "sha256": "555e472aa1331f2b232f3c813a10395bd85f97ba742db0cd8c2a2558655df8d5",
-      "blob": "74bea96883d5800b9d8338d97085503b0d519639"
+      "sha256": "4b44be3fecfd5999369388501c8deb183ca40b56b65208ebb43f2de8a9c7abaf",
+      "blob": "9f51c9e5580edf4d83792956cd9d6fc2593c78dc"
     },
     {
       "offset": 4194304,
       "size": 2097152,
-      "sha256": "adf22f41b8c6395ad484848dd6ebb3fd48073e0afd05b151a2c4b08d946068a3",
-      "blob": "fe2304b7b3059b62b8f28e4f8ebab6b0ed4b2044"
+      "sha256": "e82491ebf981c25e35b49c4043c589f30dca60e26c07d541d1747d0bdfc38296",
+      "blob": "5044dc721680608eec7b755ba72fafba49d29edb"
     },
     {
       "offset": 6291456,
       "size": 2097152,
-      "sha256": "c6a9168682ebd9355fbeb5eb816542a80ec0505c64c8b503ca9f747778ac48eb",
-      "blob": "f97f3c9bbe6583e198684378dba8d3da3473ff98"
+      "sha256": "f0aee5c49d92126ec8675c6c1ce5e6707ab3aae0845fbcdba66e886ad212d4d8",
+      "blob": "3f3f4a359cfbe851162cb0a763edfaacc42840c6"
     },
     {
       "offset": 8388608,
-      "size": 2097152,
-      "sha256": "89641b7544cb32f87b9f163480b90d68a2646261ecf76d28df529ca7a9d2d502",
-      "blob": "72cd38936bef262c4222f75f5c5b7a2007fa9501"
-    },
-    {
-      "offset": 10485760,
-      "size": 2097152,
-      "sha256": "adfea96bddc08ac1e8d07106863750d85855abe201073e49afd47de1d2209c5b",
-      "blob": "7b882d5b58536dab7a0a100420eedcedb7a02099"
-    },
-    {
-      "offset": 12582912,
-      "size": 2097152,
-      "sha256": "e1d1cdfae99e95ad8cf57b60290e498094c1a9721b3644d281c6ec176437ed6b",
-      "blob": "dd8ca6146947cce6fd02e911f93e0a802dadf0c5"
-    },
-    {
-      "offset": 14680064,
-      "size": 480189,
-      "sha256": "5001dd51287d76463032ba1919bb91be283f19660411576abe49daa657890a46",
-      "blob": "0f82719a48607627c0e7af2d320000b9ad7a89f1"
+      "size": 1882448,
+      "sha256": "4e9dc07715cb8a8f97acdbb909332d2b8a649477909599802df855a60a356f0d",
+      "blob": "b7aa28e05cabfd20eb1fadf89f4b650687c826c5"
     }
   ],
-  "publisherRevision": 4,
+  "publisherRevision": 5,
   "additionalArtifacts": []
 }

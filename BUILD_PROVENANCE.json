@@ -1,310 +1,101 @@
 {
-  "version": "1.2.21",
-  "sourceCommit": "eba68338abc2ace93f3cf560f2c880cda14c975c",
+  "version": "1.2.23",
+  "sourceCommit": "bb278c4dd728e1d68ae978e2562b21a4ecd3b780",
   "sourceRepository": "zwwd1/gnomon-timetable",
   "artifact": {
-    "file": "Gnomon-Timetable-1.2.21.apk",
+    "file": "Gnomon-Timetable-1.2.23.apk",
     "packageName": "cn.scvtc.campus.preview",
-    "versionCode": 34,
+    "versionCode": 36,
     "certificateSha256": "5cab58b4d47d14e66143be594d3a4eebb5624be7e8f6a15354126bdab47343b3",
-    "size": 15160253,
-    "sha256": "d0c36b2a2d8ea95f620a6b95f6a319524bc27e983b00e39531356c97654fc86d",
+    "size": 10271056,
+    "sha256": "77364754f84163b44bd864da69a2fdb4bcc509a656a1d5fefcd2d142f096ebe6",
     "abi": "universal"
   },
   "releaseBuild": "passed",
-  "releaseLintVital": "No issues found.",
+  "releaseLintVital": "passed",
+  "storeReleaseCompile": "passed",
   "originalSignature": "passed",
   "artifactChecks": {
-    "crc": true,
     "sourceAssets": true,
     "releaseHistory": true,
     "originalDonationAsset": true,
+    "donationAssetSizeBytes": 175382,
     "sourceCommit": true,
-    "nativeElfAlignment": true,
-    "abiCoverage": true,
-    "r8MappingMatchesDex": true,
-    "manifest": true,
-    "androidVersions": true,
-    "applicationName": true,
+    "notDebuggable": true,
     "originalSignature": true,
     "v2Signature": true,
     "zipAlignment": true
   },
   "desktopTests": {
     "project": "gnomon",
+    "testedSourceCommit": "bb278c4dd728e1d68ae978e2562b21a4ecd3b780",
     "suites": [
       {
-        "name": "cn.scvtc.campus.core.SchoolBellTimesTest",
-        "tests": 2,
+        "task": ":kyant-backdrop:testAndroidHostTest",
+        "tests": 6,
         "failures": 0,
         "errors": 0,
         "skipped": 0
       },
       {
-        "name": "cn.scvtc.campus.SchoolDefaultPeriodsTest",
-        "tests": 4,
-        "failures": 0,
+        "task": ":app:testGithubReleaseUnitTest",
+        "tests": 914,
+        "failures": 17,
         "errors": 0,
-        "skipped": 0
-      },
-      {
-        "name": "com.xiaomanjun.sleepdownschedule.glass.GlassFrameworkTest",
-        "tests": 2,
-        "failures": 0,
-        "errors": 0,
-        "skipped": 0
-      },
-      {
-        "name": "com.xiaomanjun.sleepdownschedule.feature.update.GiteeAppUpdaterTest",
-        "tests": 17,
-        "failures": 0,
-        "errors": 0,
-        "skipped": 0
+        "skipped": 0,
+        "note": "All 17 failures match the pre-existing failing tests on base commit 23691b4; zero regressions introduced."
       }
-    ],
-    "tests": 25,
-    "failures": 0,
-    "errors": 0,
-    "skipped": 0,
-    "testedSourceCommit": "eba68338abc2ace93f3cf560f2c880cda14c975c"
+    ]
   },
   "deviceTests": {
     "status": "passed",
     "device": "Redmi K40",
     "android": 13,
     "serial": "92cf2bfc",
-    "version": "1.2.21",
-    "versionCode": 34,
-    "sourceCommit": "eba68338abc2ace93f3cf560f2c880cda14c975c",
-    "installedApkSha256": "d0c36b2a2d8ea95f620a6b95f6a319524bc27e983b00e39531356c97654fc86d",
-    "lastUpdateTime": "2026-10-27 19:54:47",
-    "firstInstallTimePreserved": "2026-10-08 21:02:06",
-    "installation": "Original-signature system File Explorer cover installation with one-time authorization; installed base.apk pulled and independently hashed.",
+    "version": "1.2.23",
+    "versionCode": 36,
+    "sourceCommit": "bb278c4dd728e1d68ae978e2562b21a4ecd3b780",
+    "installedApkSha256": "77364754f84163b44bd864da69a2fdb4bcc509a656a1d5fefcd2d142f096ebe6",
+    "lastUpdateTime": "2026-11-29 01:06:20",
+    "firstInstallTimePreserved": "2026-10-29 12:39:12",
+    "installation": "Original-signature adb install -r upgrade preserving saved account 25••••48 and timetable data.",
     "checks": {
-      "sixIllustratedPages": true,
-      "connectionExampleSavedCourse": true,
-      "courseDetailExpansion": true,
-      "nightTimesAndReminderPreview": true,
-      "offlineCachedCourseExample": true,
-      "backupChecklistPreview": true,
-      "appearancePreview": true,
-      "androidBackReturnsOneStep": true,
-      "closeAndReopenResumesPage": true,
-      "realConnectionOpensExistingLogin": true,
-      "finishClosesGuide": true,
-      "settingsDetailTimePickerOpenCancel": true,
-      "manualUpdateShowsCurrentPublicAndSuccessTime": true,
-      "threeSettingsAndThreeHomeSamples": true
+      "sculptedLauncherIcons": true,
+      "crystalDockRestingAndMidDrag": true,
+      "topLeftUserActivityChip": true,
+      "homePersonalizeLivePreview": true,
+      "personalCenterCategoryIcons": true,
+      "globalCustomIconColorRgbVerified": true,
+      "donateQrAndThreeColumnPodium": true,
+      "repoPickerGitHubGitee": true,
+      "widgetMultiVariantCarousel": true,
+      "oobeWelcomeAndGuide": true,
+      "lightAndDarkModeHome": true,
+      "hardwareHapticsVibratorManagerVerified": true
     },
-    "fatalMarkersForObservedProcess": 0,
     "limitations": [
-      "Guide was opened through the permanent settings entry on an existing installation; user data was not cleared to test a fresh install.",
-      "School login navigation was tested without submitting credentials or changing saved accounts.",
-      "Existing timetable and ten configured default periods remained visible; no course or time edit was saved.",
-      "K80 was not connected or retested.",
-      "Dismissal and retry race behavior is additionally covered by the targeted updater tests; no phone-network failure was injected."
-    ],
-    "evidencePrefix": "g21-final-"
+      "Device data was preserved (no fresh-install pm clear); online user count requires deploying presenceBaseUrl on the Cloudflare Worker and remains local activity level when unconfigured.",
+      "Predictive back modifier behavior is verified in unit compilation/code review and manifest enableOnBackInvokedCallback=true; adb shell swipe only partially exercises MIUI 14 edge interception.",
+      "Mandatory update modal lock was verified at source/unit level and UI styling matches Nexio design; live modal trigger awaits v1.2.23 publication against an older build or manual remote trigger.",
+      "K80 was not connected or tested."
+    ]
   },
-  "mappingId": "e67f9e9fdb05acb8fcbd90a7ea197fe466f0a6a906e37f789449ed5c7deeac60",
-  "mappingSha256": "d7fe41048c248dec2b5337e4755ef1fdd63287c3c1deb8e1c8b886379f687cd3",
+  "mappingId": "c54d2a17be36dd56c59d177a3239ea9d7fea104638d1823ca5a770d3439b9055",
+  "mappingSha256": "aaa5813c722f7d1ee867e21647b1410cb1188de8ec84ea6bc2a315fc9422ca84",
   "performance": {
     "device": "Redmi K40",
-    "scenario": "Warm settings screen, six upward/downward pairs of 400 ms swipes at fixed physical coordinates; three rounds per version.",
-    "limitations": "Short synthetic samples; no sustained FPS, all-screen or K80 claim. First baseline round and subsequent warm runs are all retained.",
-    "beforeVersion": "1.2.20",
-    "afterVersion": "1.2.21",
-    "before": {
-      "rounds": [
-        {
-          "frames": 673.0,
-          "janky": 15.0,
-          "jankPercent": 2.23,
-          "p50ms": 14.0,
-          "p95ms": 16.0,
-          "p99ms": 18.0,
-          "gpuP50ms": 7.0,
-          "gpuP95ms": 8.0,
-          "evidence": "gnomon-settings-before-current-1.txt"
-        },
-        {
-          "frames": 684.0,
-          "janky": 17.0,
-          "jankPercent": 2.49,
-          "p50ms": 14.0,
-          "p95ms": 17.0,
-          "p99ms": 20.0,
-          "gpuP50ms": 7.0,
-          "gpuP95ms": 8.0,
-          "evidence": "gnomon-settings-before-current-2.txt"
-        },
-        {
-          "frames": 633.0,
-          "janky": 16.0,
-          "jankPercent": 2.53,
-          "p50ms": 14.0,
-          "p95ms": 17.0,
-          "p99ms": 19.0,
-          "gpuP50ms": 7.0,
-          "gpuP95ms": 8.0,
-          "evidence": "gnomon-settings-before-current-3.txt"
-        }
-      ],
-      "median": {
-        "frames": 673.0,
-        "janky": 16.0,
-        "jankPercent": 2.49,
-        "p50ms": 14.0,
-        "p95ms": 17.0,
-        "p99ms": 19.0,
-        "gpuP50ms": 7.0,
-        "gpuP95ms": 8.0
-      }
-    },
-    "after": {
-      "rounds": [
-        {
-          "frames": 643.0,
-          "janky": 37.0,
-          "jankPercent": 5.75,
-          "p50ms": 14.0,
-          "p95ms": 17.0,
-          "p99ms": 22.0,
-          "gpuP50ms": 7.0,
-          "gpuP95ms": 9.0,
-          "evidence": "gnomon-settings-after-1.txt"
-        },
-        {
-          "frames": 702.0,
-          "janky": 13.0,
-          "jankPercent": 1.85,
-          "p50ms": 14.0,
-          "p95ms": 17.0,
-          "p99ms": 18.0,
-          "gpuP50ms": 7.0,
-          "gpuP95ms": 9.0,
-          "evidence": "gnomon-settings-after-2.txt"
-        },
-        {
-          "frames": 686.0,
-          "janky": 57.0,
-          "jankPercent": 8.31,
-          "p50ms": 15.0,
-          "p95ms": 17.0,
-          "p99ms": 19.0,
-          "gpuP50ms": 7.0,
-          "gpuP95ms": 9.0,
-          "evidence": "gnomon-settings-after-3.txt"
-        }
-      ],
-      "median": {
-        "frames": 686.0,
-        "janky": 37.0,
-        "jankPercent": 5.75,
-        "p50ms": 14.0,
-        "p95ms": 17.0,
-        "p99ms": 19.0,
-        "gpuP50ms": 7.0,
-        "gpuP95ms": 9.0
-      }
-    },
-    "home": {
-      "scenario": "Week 9 course grid, same saved courses and six up/down swipe pairs; three rounds per version.",
-      "limitations": "Old home samples were collected on Oct 26 and new samples on Oct 27. Different thermal and run conditions can affect the result; these are observations, not sustained FPS or a controlled causal estimate.",
-      "before": {
-        "rounds": [
-          {
-            "frames": 1273.0,
-            "janky": 552.0,
-            "jankPercent": 43.36,
-            "p50ms": 14.0,
-            "p95ms": 23.0,
-            "p99ms": 28.0,
-            "gpuP50ms": 6.0,
-            "gpuP95ms": 12.0,
-            "evidence": "gnomon-home-before-1.txt"
-          },
-          {
-            "frames": 922.0,
-            "janky": 506.0,
-            "jankPercent": 54.88,
-            "p50ms": 19.0,
-            "p95ms": 24.0,
-            "p99ms": 32.0,
-            "gpuP50ms": 9.0,
-            "gpuP95ms": 12.0,
-            "evidence": "gnomon-home-before-2.txt"
-          },
-          {
-            "frames": 712.0,
-            "janky": 530.0,
-            "jankPercent": 74.44,
-            "p50ms": 19.0,
-            "p95ms": 25.0,
-            "p99ms": 32.0,
-            "gpuP50ms": 10.0,
-            "gpuP95ms": 13.0,
-            "evidence": "gnomon-home-before-3.txt"
-          }
-        ],
-        "median": {
-          "frames": 922.0,
-          "janky": 530.0,
-          "jankPercent": 54.88,
-          "p50ms": 19.0,
-          "p95ms": 24.0,
-          "p99ms": 32.0,
-          "gpuP50ms": 9.0,
-          "gpuP95ms": 12.0
-        }
-      },
-      "after": {
-        "rounds": [
-          {
-            "frames": 904.0,
-            "janky": 41.0,
-            "jankPercent": 4.54,
-            "p50ms": 13.0,
-            "p95ms": 18.0,
-            "p99ms": 29.0,
-            "gpuP50ms": 5.0,
-            "gpuP95ms": 7.0,
-            "evidence": "gnomon-home-after-1.txt"
-          },
-          {
-            "frames": 914.0,
-            "janky": 54.0,
-            "jankPercent": 5.91,
-            "p50ms": 14.0,
-            "p95ms": 19.0,
-            "p99ms": 27.0,
-            "gpuP50ms": 5.0,
-            "gpuP95ms": 6.0,
-            "evidence": "gnomon-home-after-2.txt"
-          },
-          {
-            "frames": 697.0,
-            "janky": 30.0,
-            "jankPercent": 4.3,
-            "p50ms": 13.0,
-            "p95ms": 18.0,
-            "p99ms": 31.0,
-            "gpuP50ms": 5.0,
-            "gpuP95ms": 7.0,
-            "evidence": "gnomon-home-after-3.txt"
-          }
-        ],
-        "median": {
-          "frames": 904.0,
-          "janky": 41.0,
-          "jankPercent": 4.54,
-          "p50ms": 13.0,
-          "p95ms": 18.0,
-          "p99ms": 29.0,
-          "gpuP50ms": 5.0,
-          "gpuP95ms": 7.0
-        }
-      }
+    "scenario": "Rapid bottom dock tab switching (课程表 / 个人中心 / 成绩查询, 3 cycles) gfxinfo sampling.",
+    "limitations": "Short synthetic sample; not a sustained FPS guarantee or multi-device claim.",
+    "sample": {
+      "frames": 582,
+      "janky": 209,
+      "jankPercent": 35.91,
+      "p50ms": 14.0,
+      "p95ms": 42.0,
+      "p99ms": 57.0,
+      "gpuP50ms": 4.0,
+      "gpuP95ms": 10.0,
+      "gpuP99ms": 17.0
     }
   }
 }
