@@ -1,0 +1,36 @@
+{
+  "repository": "zwwd1/gnomon-timetable",
+  "tag": "v1.2.23",
+  "url": "https://github.com/zwwd1/gnomon-timetable/releases/tag/v1.2.23",
+  "publishedAt": "2026-11-28T17:25:39Z",
+  "sourceCommit": "bb278c4dd728e1d68ae978e2562b21a4ecd3b780",
+  "apk": {
+    "file": "Gnomon-Timetable-1.2.23.apk",
+    "packageName": "cn.scvtc.campus.preview",
+    "versionCode": 36,
+    "certificateSha256": "5cab58b4d47d14e66143be594d3a4eebb5624be7e8f6a15354126bdab47343b3",
+    "size": 10271056,
+    "sha256": "77364754f84163b44bd864da69a2fdb4bcc509a656a1d5fefcd2d142f096ebe6",
+    "abi": "universal"
+  },
+  "assets": [
+    {
+      "name": "BUILD_PROVENANCE.json",
+      "size": 3892,
+      "digest": "sha256:a773a628257b9fb3e806bc878b3ef3314ca05652183e4e551d85197abc5482c0",
+      "url": "https://github.com/zwwd1/gnomon-timetable/releases/download/v1.2.23/BUILD_PROVENANCE.json"
+    },
+    {
+      "name": "Gnomon-Timetable-1.2.23.apk",
+      "size": 10271056,
+      "digest": "sha256:77364754f84163b44bd864da69a2fdb4bcc509a656a1d5fefcd2d142f096ebe6",
+      "url": "https://github.com/zwwd1/gnomon-timetable/releases/download/v1.2.23/Gnomon-Timetable-1.2.23.apk"
+    },
+    {
+      "name": "Gnomon-Timetable-1.2.23.apk.sha256",
+      "size": 94,
+      "digest": "sha256:07d2af1567414b52341019b75564d91e77d8736097c15b1a6f46a2d06f150a1c",
+      "url": "https://github.com/zwwd1/gnomon-timetable/releases/download/v1.2.23/Gnomon-Timetable-1.2.23.apk.sha256"
+    }
+  ]
+}

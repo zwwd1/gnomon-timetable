@@ -1,5 +1,36 @@
 [
   {
+      "name":  "Gnomon 课程表 1.2.23",
+      "tag_name":  "v1.2.23",
+      "mandatory":  true,
+      "min_supported_version":  "1.2.23",
+      "body":  "# Gnomon 课程表 1.2.23\n\n\u003c!-- min-version:1.2.23 --\u003e\n\n• 全新叠层日历与日晷桌面图标，提供多款低饱和配色。应用内图标支持分类配色、强调色、系统动态取色及自定义颜色。\n• 底栏静止时更通透，拖动时保留清晰字形与折射色边。个性化支持实时课表预览，浅色壁纸下的文字更清晰。\n• 更新选校索引、桌面小组件适应布局和首次使用演示。常用控件支持触感反馈，应用内弹层可跟随预测性返回手势。\n• 首页和个人中心以小徽章显示在线人数或本机活跃等级。匿名上报可以单独关闭，赞赏页保留二维码与公开致谢。\n• 联网确认有更新的正式版时会要求升级，更新窗显示版本、日志和下载进度。首次离线时仍可查看课表。\n\n要求 Android 13 或以上。已安装同包名、同签名版本的用户可以覆盖升级，保留账号、课程和自定义时间。1.2.22 及更早版本请在更新页手动检查，或从官方发布页下载。\n\n原签名 Release 构建、R8 混淆、资源压缩、`:app:lintVitalGithubRelease`、`:app:compileStoreReleaseKotlin`、`:kyant-backdrop:testAndroidHostTest`（6/6 通过）及 `apksigner` / `zipalign` / `aapt2` / VCI 校验通过；`:app:testGithubReleaseUnitTest` 完成 914 项测试（其中 17 项为基线 commit `23691b4` 既有失败，无新增回归）。\n\nRedmi K40 / Android 13（`92cf2bfc`）实机原签名覆盖安装验证通过，保留已有账号与课表数据：\n- 启动桌面日历图标、深/浅模式主页与晶透底栏拖动折射（快速切页 582 帧，GPU P50 4 ms / P95 10 ms）\n- `•••` / 编辑弹层实时缩小课表预览、个人中心多色分类图标与全局自定义图标色（实测像素 `#2C6893` / RGB 44,104,147）\n- 仓库选择弹窗（GitHub / Gitee）、赞赏码与三栏阶梯榜、桌面小组件多规格轮播、更新设置页、首次使用引导\n- 硬件振动日志确认 `HEAVY_CLICK` / `TICK` 触感事件正常触发\n\n安装包：**Gnomon-Timetable-1.2.23.apk**（`10,271,056` 字节）。\n\nSHA-256：`77364754f84163b44bd864da69a2fdb4bcc509a656a1d5fefcd2d142f096ebe6`\n\n源码：`bb278c4dd728e1d68ae978e2562b21a4ecd3b780`\n",
+      "html_url":  "https://github.com/zwwd1/gnomon-timetable/releases/tag/v1.2.23",
+      "published_at":  "2026-11-28T17:25:39Z",
+      "draft":  false,
+      "prerelease":  false,
+      "assets":  [
+                     {
+                         "name":  "BUILD_PROVENANCE.json",
+                         "size":  3892,
+                         "browser_download_url":  "https://github.com/zwwd1/gnomon-timetable/releases/download/v1.2.23/BUILD_PROVENANCE.json",
+                         "digest":  "sha256:a773a628257b9fb3e806bc878b3ef3314ca05652183e4e551d85197abc5482c0"
+                     },
+                     {
+                         "name":  "Gnomon-Timetable-1.2.23.apk",
+                         "size":  10271056,
+                         "browser_download_url":  "https://github.com/zwwd1/gnomon-timetable/releases/download/v1.2.23/Gnomon-Timetable-1.2.23.apk",
+                         "digest":  "sha256:77364754f84163b44bd864da69a2fdb4bcc509a656a1d5fefcd2d142f096ebe6"
+                     },
+                     {
+                         "name":  "Gnomon-Timetable-1.2.23.apk.sha256",
+                         "size":  94,
+                         "browser_download_url":  "https://github.com/zwwd1/gnomon-timetable/releases/download/v1.2.23/Gnomon-Timetable-1.2.23.apk.sha256",
+                         "digest":  "sha256:07d2af1567414b52341019b75564d91e77d8736097c15b1a6f46a2d06f150a1c"
+                     }
+                 ]
+  },
+  {
     "name": "Gnomon 课程表 1.2.21",
     "tag_name": "v1.2.21",
     "body": "# Gnomon 课程表 1.2.21\n\n• 全新六步图文使用指南：可滑动、直接选步骤，并操作课程卡、作息、离线与备份示例；支持继续阅读和随时重看。\n• Android 13 及以下与低内存设备采用均衡玻璃采样，保留模糊、去噪和清晰文字，降低滑动开销。\n• 自动检查更新改为进入前台时按十五分钟检查，失败一分钟后可重试；手动检查显示成功时间与官方发布页，收起后不再被迟到结果打断。\n\n要求 Android 13 或以上。沿用原包名与原签名，直接覆盖升级，保留已有账号、课程和自定义时间。\n\n普通教学默认作息：\n\n| 节次 | 时间 |\n|---|---|\n| 1 | 08:30–09:15 |\n| 2 | 09:25–10:10 |\n| 3 | 10:30–11:15 |\n| 4 | 11:25–12:10 |\n| 5 | 14:00–14:45 |\n| 6 | 14:55–15:40 |\n| 7 | 15:50–16:35 |\n| 8 | 16:45–17:30 |\n| 9 | 19:20–20:05 |\n| 10 | 20:15–21:00 |\n\n实训说明：08:30–11:40、14:00–17:10，课间十分钟，具体分节以学校安排为准。新课表使用十节默认；旧表已有的自定义和额外节次保留。\n\n原签名 Release、R8、资源压缩、lintVital 和 14 项 APK / 源码校验通过。本次定向测试 25 项通过。\n\nRedmi K40 / Android 13 覆盖安装和图文指南交互、更新检查与设置页滑动场景已验证；已有课表设置保留。 未清除现有数据做全新安装；滑动指标为 K40 同场景短程采样，不代表所有页面或 K80 表现。\n\nK40 设置页三轮相同手势采样，中位数：\n\n| 指标 | 旧版 | 本版 |\n|---|---:|---:|\n| 卡顿帧比例 (%) | 2.49 | 5.75 |\n| P95 帧耗时 (ms) | 17.0 | 17.0 |\n| GPU P50 (ms) | 7.0 | 7.0 |\n\n采样来自 dumpsys gfxinfo，不等同于持续 FPS；未更改系统刷新率，原始三轮结果保留在构建来源记录中。\n\n课程主页（第九周相同已保存课程）三轮中位数：GPU P50 9.0 → 5.0 ms；P95 帧耗时 24.0 → 18.0 ms。旧主页样本采于 10 月 26 日，新样本采于 10 月 27 日，存在时段与温度等变量；设置页改善较小，不能据此承诺所有页面或持续 120 FPS。\n\n安装包：**Gnomon-Timetable-1.2.21.apk**。\n\nSHA-256：`d0c36b2a2d8ea95f620a6b95f6a319524bc27e983b00e39531356c97654fc86d`\n",
