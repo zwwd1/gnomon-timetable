@@ -1,25 +1,24 @@
 <div align="center">
 <img src="app/src/main/res/drawable-nodpi/campus_icon_portrait.webp" width="88" alt="Gnomon 图标">
 <h1>Gnomon 课程表</h1>
-<p>把川职的上课时间、教室和成绩放在手机里。已保存的课表离线也能查。</p>
+<p>下节课在哪儿？今天还有几节课？打开手机就能看，没网也能查已经存好的课表。</p>
 
-**[使用指南](docs/SCVTC_USAGE.md) · [历史发行](https://github.com/zwwd1/gnomon-timetable/releases) · [常见问题](#faq) · [开发文档](#docs) · [来源与许可](#credits)**
+**[第一次用](docs/SCVTC_USAGE.md) · [遇到问题](#faq) · [提交反馈](https://github.com/zwwd1/gnomon-timetable/issues) · [开发进度](docs/SCVTC_USAGE.md#progress)**
 </div>
-
-由 **zwwd1** 维护的非官方修改版，与学校无隶属关系。这里保存的是基于 [SleepDown 课程表](https://github.com/xiaomanjun233/SleepDown-Schedule) 的 1.x 源码，原作者 **xiaomanjun233**。适用[署名非商业、源码可见许可](LICENSE.md)。
 
 <a id="download"></a>
 
-## 先确认你用的是哪一版
+## 从哪里开始
 
-| 在手机上看到的入口 | 对应版本 | 常用操作 |
-| --- | --- | --- |
-| 个人中心 → 自动刷新课表 | 本仓库的 1.x | [连接教务、导出与备份](docs/SCVTC_USAGE.md#classic) |
-| 设置 → 四川职业技术学院 | 独立开发的 2.x | [同步、校历与迁移](docs/SCVTC_USAGE.md#current) |
+- **设置顶部有「四川职业技术学院」** → [连接学校](docs/SCVTC_USAGE.md#current)。在学校页面完成认证，回来核对学期和上课时间。只想看课表，也可以直接从文件导入。
+- **底栏有「个人中心」** → [旧版使用指南](docs/SCVTC_USAGE.md#classic)。在「自动刷新课表」里查看上次成功时间，管理教务连接。
+- **准备换手机或换版本** → 在旧手机做完整备份，再导出一份 ICS。先核对新手机上的课程、周次和作息，再处理旧应用。ICS 只带课程信息，不会迁移登录状态。
 
-两个版本包名不同，可以并存。换版本前先在原应用做完整备份，再导出一份 ICS。在新应用核对课表、日期和作息之前，请保留原应用。账号和密钥不会随 ICS 迁移。
+> 本仓库保留 [1.x 历史发行](https://github.com/zwwd1/gnomon-timetable/releases) 和 [1.2.23 源码](https://github.com/zwwd1/gnomon-timetable/tree/bb278c4dd728e1d68ae978e2562b21a4ecd3b780)。采用 [NexioSchedule](https://github.com/HaoZai000/NexioSchedule) 框架的重构版与 1.x 包名不同，可并存。这里没有发布新版安装包。
 
-本页只提供[历史发行记录](https://github.com/zwwd1/gnomon-timetable/releases)和[1.2.23 对应源码](https://github.com/zwwd1/gnomon-timetable/tree/bb278c4dd728e1d68ae978e2562b21a4ecd3b780)。2.x 采用 [NexioSchedule](https://github.com/HaoZai000/NexioSchedule/tree/v1.7.4-1122) 框架，周课表和交互参考 SleepDown。本次文档整理没有发布新的安装包。
+由 **zwwd1** 维护，与学校无隶属关系。1.x 基于 **xiaomanjun233** 的 [SleepDown 课程表](https://github.com/xiaomanjun233/SleepDown-Schedule)，适用[原项目许可](LICENSE.md)。[开发文档](#docs) · [来源与许可](#credits)
+
+---
 
 <a id="screenshots"></a>
 
@@ -96,7 +95,7 @@ cd gnomon-timetable
 
 ## 反馈问题
 
-请附上版本号、手机型号、系统版本、复现步骤和预期结果。截图请遮住姓名、学号、成绩和验证码，切勿上传密码、登录链接、Cookie、完整备份或签名文件。[查看历史验证范围和已知失败](VERIFICATION.md)。
+[查看已有问题或新建反馈](https://github.com/zwwd1/gnomon-timetable/issues)。请附上版本号、手机型号、系统版本、复现步骤和预期结果。截图请遮住姓名、学号、成绩和验证码，切勿上传密码、登录链接、Cookie、完整备份或签名文件。[查看历史验证范围和已知失败](VERIFICATION.md)。
 
 <a id="faq"></a>
 
